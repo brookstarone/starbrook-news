@@ -1,5 +1,6 @@
 package com.makrydensystems.news.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -387,6 +388,7 @@ fun HomeScreen(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
+            .background(StarBrookColors.background)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

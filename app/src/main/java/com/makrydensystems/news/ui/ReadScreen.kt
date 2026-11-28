@@ -1,6 +1,7 @@
 package com.makrydensystems.news.ui
 
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -176,6 +177,16 @@ private fun hostLabel(articleUrl: String): String =
 private fun paragraphsOf(body: String): List<String> =
     body.split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.isNotEmpty() }
 
+/**
+ * Stored full body for a cached/saved story, as paragraphs — the
+ * edition JSON's "body" for Originals / desk drafts (reader-expand
+ * fix, 2026-11-28). Null when the story carries no stored body: the
+ * caller keeps the old excerpt-only state. Pure (no Android) so unit
+ * tests can cover it directly.
+ */
+internal fun storedBodyParagraphs(story: Story): List<String>? =
+    story.body?.takeIf { it.isNotBlank() }?.let { paragraphsOf(it) }
+
 private class ReadViewModel(
     private val repo: NewsRepository,
     private val link: String,
@@ -309,11 +320,25 @@ private class ReadViewModel(
             }
         }
         if (story != null) {
-            return ReadState.Found(
-                story = story,
-                body = BodyState.None,
-                articleUrl = null,
-            )
+            // Reader-expand fix (2026-11-28): a cached story whose
+            // edition entry carries the full body (Originals / desk
+            // drafts) shows it directly — no Originals-row fetch, no
+            // extraction, no tap needed. Otherwise the old
+            // excerpt-only state, unchanged.
+            val paragraphs = storedBodyParagraphs(story)
+            return if (paragraphs != null) {
+                ReadState.Found(
+                    story = story,
+                    body = BodyState.Ready(paragraphs),
+                    articleUrl = null,
+                )
+            } else {
+                ReadState.Found(
+                    story = story,
+                    body = BodyState.None,
+                    articleUrl = null,
+                )
+            }
         }
         if (resolvedArticleUrl != null) {
             return when (val extracted = extract(resolvedArticleUrl)) {
@@ -439,6 +464,7 @@ fun ReadScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(StarBrookColors.background)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
     ) {

@@ -1,5 +1,6 @@
 package com.makrydensystems.news.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -117,7 +118,7 @@ fun SavedScreen(
         isRefreshing = refreshing,
         onRefresh = { vm.refresh() },
         state = pullState,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().background(StarBrookColors.background),
         indicator = {
             PullToRefreshDefaults.Indicator(
                 state = pullState,
