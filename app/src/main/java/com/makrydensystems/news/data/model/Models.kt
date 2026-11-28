@@ -41,6 +41,13 @@ data class Story(
     val published: Long, // ms epoch
     val section: String,
     val image: String? = null,
+    // Full body text when the edition JSON carries one (StarBrook
+    // Originals / desk drafts embed "body" in the edition entry).
+    // The reader shows it directly instead of excerpt-only.
+    // Absent on wire stories — the null default keeps old JSON
+    // decoding safe. Room column too — the DB version bump in
+    // AppDatabase covers it; the cache is refetchable.
+    val body: String? = null,
     val isOriginal: Boolean = false,
     val beat: String? = null,
     // Outlet count from the edition JSON's "n" key (trust mark — the
@@ -156,6 +163,10 @@ data class SavedStoryEntity(
     val published: Long,
     val section: String,
     val image: String?,
+    // Stored full body (reader-expand fix 2026-11-28): a Shelf row
+    // saved from an edition entry keeps its body, so re-reading it
+    // shows the full text instead of the excerpt-only dead end.
+    val body: String? = null,
     val isOriginal: Boolean = false,
     val beat: String? = null,
     val savedAt: Long = 0L,
@@ -168,6 +179,7 @@ data class SavedStoryEntity(
         published = published,
         section = section,
         image = image,
+        body = body,
         isOriginal = isOriginal,
         beat = beat,
     )
@@ -182,6 +194,7 @@ data class SavedStoryEntity(
                 published = story.published,
                 section = story.section,
                 image = story.image,
+                body = story.body,
                 isOriginal = story.isOriginal,
                 beat = story.beat,
                 savedAt = savedAt,
