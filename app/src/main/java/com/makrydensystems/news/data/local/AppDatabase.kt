@@ -35,7 +35,10 @@ import kotlinx.coroutines.flow.Flow
     // wipes the refetchable cache on upgrade.
     // v4 (breaking-reader fix 2026-11-25): Breaking gains excerpt
     // ("e", the lead's feed excerpt for the reader).
-    version = 4,
+    // v5 (reader-expand fix 2026-11-28): Story and SavedStoryEntity
+    // gain body (the edition JSON's full text for Originals / desk
+    // drafts, kept through the Shelf).
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
