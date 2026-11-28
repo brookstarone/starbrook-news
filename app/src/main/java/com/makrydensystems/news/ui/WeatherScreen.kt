@@ -463,7 +463,7 @@ fun WeatherScreen(
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = { vm.retry() },
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().background(StarBrookColors.background),
     ) {
     Column(
         modifier = Modifier
