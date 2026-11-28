@@ -587,6 +587,7 @@ fun PortalHubScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(StarBrookColors.background)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
