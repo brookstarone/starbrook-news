@@ -39,6 +39,7 @@ object StarBrookRoutes {
     const val WEATHER = "weather"
     const val SAVED = "saved"
     const val SETTINGS = "settings"
+    const val NEWSROOM = "newsroom"
 }
 
 /**
