@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.makrydensystems.news.data.NewsRepository
 import com.makrydensystems.news.data.NewsRepositoryImpl
+import com.makrydensystems.news.data.NewsroomRepository
 import com.makrydensystems.news.data.PortalAuth
 import com.makrydensystems.news.data.PortalRepository
 import com.makrydensystems.news.data.SettingsStore
@@ -87,4 +88,9 @@ class AppContainer(context: Context) {
 
     val weatherRepository: WeatherRepository =
         WeatherRepositoryImpl(okHttpClient, settingsStore)
+
+    // Newsroom control (v1, read-only): public sources only, no auth.
+    // Shares the app's OkHttpClient.
+    val newsroomRepository: NewsroomRepository =
+        NewsroomRepository(okHttpClient)
 }
