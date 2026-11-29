@@ -1,5 +1,6 @@
 package com.makrydensystems.news.ui.components
 
+import com.makrydensystems.news.data.model.isPlausibleStoryPublished
 import java.util.concurrent.TimeUnit
 
 /**
@@ -23,6 +24,27 @@ internal fun formatRelativeTime(publishedMillis: Long, nowMillis: Long = System.
     val weeks = days / 7
     return "${weeks}w ago"
 }
+
+/**
+ * Story age for story cards / strips — [formatRelativeTime] guarded
+ * by [isPlausibleStoryPublished] (2026-11-28, "296w ago" bug: a saved
+ * CBS story genuinely from Nov 18–19 2026 carried a March 2021
+ * `published` and rendered "296w ago"). An implausible timestamp
+ * returns "" so the caller omits the time element instead of
+ * printing a nonsense age — the source alone stands. Use this for
+ * STORY timestamps only; [formatRelativeTime] stays the unguarded
+ * formatter for anything that can legitimately be old (Portal
+ * message timestamps).
+ */
+internal fun formatStoryRelativeTime(
+    publishedMillis: Long,
+    nowMillis: Long = System.currentTimeMillis(),
+): String =
+    if (isPlausibleStoryPublished(publishedMillis, nowMillis)) {
+        formatRelativeTime(publishedMillis, nowMillis)
+    } else {
+        ""
+    }
 
 /** Section labels as the reader sees them — title case, never raw keys. */
 internal fun formatSection(section: String): String {

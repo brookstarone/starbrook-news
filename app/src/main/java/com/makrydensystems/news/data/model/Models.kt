@@ -201,3 +201,31 @@ data class SavedStoryEntity(
             )
     }
 }
+
+// ---------------------------------------------------------------------------
+// Story-timestamp plausibility (2026-11-28, "296w ago" bug): a saved CBS
+// story ("Trump says Iran may be working on biological weapons",
+// genuinely Nov 18–19 2026) rendered "296w ago" because its stored
+// `published` was ~March 2021 — the formatter was correct, the data
+// was bad. A story in a StarBrook edition is at most a few days old;
+// anything older than 30 days, missing (<= 0), or more than an hour
+// in the future (past clock skew) is implausible and must never
+// render as an age. Lives here (the bottom layer) so the display
+// code (Format.kt), the reader (ReadScreen.kt) and the save path
+// (NewsRepository) all share one rule with no layering cycle.
+// ---------------------------------------------------------------------------
+/** A story older than this cannot plausibly sit in today's editions. */
+internal const val MAX_STORY_AGE_MS: Long = 30L * 24 * 60 * 60 * 1000
+
+/** Clock-skew tolerance for a slightly-future timestamp. */
+internal const val STORY_FUTURE_SKEW_MS: Long = 60L * 60 * 1000
+
+/** Pure (no Android) so unit tests can cover it directly. */
+internal fun isPlausibleStoryPublished(
+    publishedMillis: Long,
+    nowMillis: Long = System.currentTimeMillis(),
+): Boolean {
+    if (publishedMillis <= 0L) return false
+    if (publishedMillis > nowMillis + STORY_FUTURE_SKEW_MS) return false
+    return nowMillis - publishedMillis <= MAX_STORY_AGE_MS
+}

@@ -6,6 +6,7 @@ import com.makrydensystems.news.data.model.Breaking
 import com.makrydensystems.news.data.model.LiveItem
 import com.makrydensystems.news.data.model.SavedStoryEntity
 import com.makrydensystems.news.data.model.Story
+import com.makrydensystems.news.data.model.isPlausibleStoryPublished
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -676,7 +677,37 @@ class NewsRepositoryImpl(
 
     override suspend fun saveStory(story: Story) {
         withContext(Dispatchers.IO) {
-            db.savedStoryDao().insert(SavedStoryEntity.fromStory(story))
+            db.savedStoryDao().insert(SavedStoryEntity.fromStory(restampImplausiblePublished(story)))
+        }
+    }
+
+    /**
+     * Save-time re-stamp (2026-11-28, "296w ago" bug): a story whose
+     * stored `published` is implausible (missing, or years off — the
+     * saved CBS story carried March 2021 for a Nov 2026 story) is
+     * re-stamped before it lands on the Shelf. First the current
+     * edition caches, by link then title — a corrected upstream
+     * edition entry supplies the true timestamp. When the cache has
+     * no plausible value either, the save time stands in: a story
+     * saved from today's editions is at most a day old, which is far
+     * more honest than "296w ago". A plausible timestamp is never
+     * touched. Best-effort: a cache-read failure keeps the story as
+     * it arrived rather than losing the save.
+     */
+    private suspend fun restampImplausiblePublished(story: Story): Story {
+        if (isPlausibleStoryPublished(story.published)) return story
+        val cached = runCatching {
+            val morning = db.cachedStoryDao().storiesForEdition("morning")
+            val evening = db.cachedStoryDao().storiesForEdition("evening")
+            (morning + evening).firstOrNull { row ->
+                row.link == story.link ||
+                    (story.title.isNotBlank() && row.title.equals(story.title, ignoreCase = true))
+            }
+        }.getOrNull()
+        val good = cached?.takeIf { isPlausibleStoryPublished(it.published) }
+        return when {
+            good != null -> story.copy(published = good.published)
+            else -> story.copy(published = System.currentTimeMillis())
         }
     }
 
