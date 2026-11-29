@@ -439,6 +439,7 @@ fun NewsroomScreen(
 }
 
 /** "ok" / "all_green" → green, anything else that is present → gold Attention, missing → secondary. Words + colour together, never colour alone. */
+@Composable
 private fun healthWordColor(word: String?): Color = when {
     word == null -> StarBrookColors.textSecondary
     word.equals("ok", ignoreCase = true) ||
