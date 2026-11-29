@@ -572,6 +572,7 @@ fun PortalHubScreen(
     reason: String? = null,
     onBack: () -> Unit,
     onOpenSaved: () -> Unit,
+    onOpenNewsroom: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val vm: PortalViewModel = viewModel(
@@ -611,6 +612,33 @@ fun PortalHubScreen(
             style = StarBrookType.headline,
             color = StarBrookColors.textPrimary,
         )
+
+        // Newsroom control (v1, read-only): signed-in only — the
+        // behind-the-scenes view is gated by the Makryden log-in.
+        // Signed-out users never see the card.
+        if (signedIn) {
+            Surface(
+                shape = StarBrookShapes.card,
+                color = StarBrookColors.surface,
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Newsroom",
+                        style = StarBrookType.title,
+                        color = StarBrookColors.textPrimary,
+                    )
+                    Text(
+                        text = "Editions, business videos, breaking, markets, and newsroom health — read-only.",
+                        style = StarBrookType.bodySmall,
+                        color = StarBrookColors.textSecondary,
+                    )
+                    PortalGoldButton(text = "Open Newsroom", onClick = onOpenNewsroom)
+                }
+            }
+        }
 
         // Save-prompt contract: reason="save" shows the save context.
         if (reason == "save" && !signedIn) {

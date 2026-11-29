@@ -37,6 +37,7 @@ import com.makrydensystems.news.data.di.AppContainer
 import com.makrydensystems.news.data.push.NotificationChannels
 import com.makrydensystems.news.data.push.StarBrookMessagingService
 import com.makrydensystems.news.ui.HomeScreen
+import com.makrydensystems.news.ui.NewsroomScreen
 import com.makrydensystems.news.ui.ReadScreen
 import com.makrydensystems.news.ui.SavedScreen
 import com.makrydensystems.news.ui.SearchScreen
@@ -380,6 +381,46 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
                             launchSingleTop = true
                             restoreState = true
                         }
+                    },
+                    onOpenNewsroom = {
+                        navController.navigate(StarBrookRoutes.NEWSROOM)
+                    },
+                )
+            }
+            composable(StarBrookRoutes.NEWSROOM) {
+                // Newsroom control (v1, read-only). Not a top-level
+                // route: no top bar / bottom nav — the screen carries
+                // its own "← Back to Portal" button, and system back
+                // pops to the Hub.
+                // Signed-in only: the behind-the-scenes view is gated
+                // by the Makryden log-in. The Hub hides the card when
+                // signed out; this guard covers a stale back-stack
+                // entry or a deep link.
+                if (!isSignedIn) {
+                    LaunchedEffect(Unit) { navController.popBackStack() }
+                    return@composable
+                }
+                NewsroomScreen(
+                    container = container,
+                    onBack = { navController.popBackStack() },
+                    onOpenNews = {
+                        navController.navigate(StarBrookRoutes.NEWS) {
+                            popUpTo(StarBrookRoutes.NEWS) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onPlayVideo = { url, title ->
+                        navController.navigate(
+                            "play?url=${Uri.encode(url)}" +
+                                "&title=${Uri.encode(title)}",
+                        )
+                    },
+                    onOpenStory = { link, title ->
+                        navController.navigate(
+                            "story?link=${Uri.encode(link)}" +
+                                "&title=${Uri.encode(title)}",
+                        )
                     },
                 )
             }
