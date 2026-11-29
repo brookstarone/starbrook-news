@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -268,10 +270,20 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
             }
         },
     ) { padding ->
+        // No navigation transitions (2026-11-28): navigation-compose's
+        // default ~700ms cross-fade runs on every tab switch and reader
+        // pop, and a fade animates the incoming screen's alpha — so the
+        // outgoing screen shows through no matter how opaque the screen
+        // roots are (Build 33's opaque roots cannot fix a fade). Instant
+        // switches: the ghost is gone because there is no blend frame.
         NavHost(
             navController = navController,
             startDestination = StarBrookRoutes.NEWS,
             modifier = Modifier.padding(padding),
+            enterTransition = { EnterTransition.None },
+            exitTransition = { ExitTransition.None },
+            popEnterTransition = { EnterTransition.None },
+            popExitTransition = { ExitTransition.None },
         ) {
             composable(StarBrookRoutes.NEWS) {
                 HomeScreen(
