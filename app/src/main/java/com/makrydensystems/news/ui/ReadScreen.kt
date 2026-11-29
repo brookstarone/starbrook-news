@@ -1,16 +1,19 @@
 package com.makrydensystems.news.ui
 
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -20,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -28,7 +32,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
 import com.makrydensystems.news.data.ExtractResult
 import com.makrydensystems.news.data.NewsRepository
 import com.makrydensystems.news.data.di.AppContainer
@@ -175,8 +180,76 @@ private fun hostLabel(articleUrl: String): String =
     runCatching { Uri.parse(articleUrl).host }.getOrNull()
         ?.removePrefix("www.").orEmpty().ifBlank { "the source" }
 
-private fun paragraphsOf(body: String): List<String> =
+/** Split a body into paragraphs on blank lines, then sentence-group
+ * any wall-of-text paragraph (see [splitLongParagraph]). Internal so
+ * unit tests can cover it directly, like [storedBodyParagraphs]. */
+internal fun paragraphsOf(body: String): List<String> =
     body.split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.isNotEmpty() }
+        .flatMap(::splitLongParagraph)
+
+/**
+ * Abbreviations that end in a period but do NOT end a sentence —
+ * ported from the flash builder's split_sentences
+ * (build_daily_video.py: _ABBR_PROTECT + _EXTRA_ABBR), plus
+ * e.g./i.e./etc./a.m./p.m. Their periods are masked before splitting
+ * so "Nov. 17" or "in the U.S." never becomes a sentence boundary;
+ * decimals ("45.5 mph") and times ("5:13 AM") never split either —
+ * the split needs terminal punctuation followed by whitespace.
+ * Known limitation, same as the flash builder: "St." is protected,
+ * so a sentence genuinely ending "...Main St." merges with the next
+ * one — a rare miss, and the merge still reads as one paragraph.
+ */
+private val SENTENCE_ABBREVIATIONS = listOf(
+    "Jan.", "Feb.", "Mar.", "Apr.", "May.", "Jun.", "Jul.",
+    "Aug.", "Sep.", "Sept.", "Oct.", "Nov.", "Dec.",
+    "vs.", "U.S.", "U.N.", "U.K.", "E.U.", "Mr.", "Mrs.", "Ms.",
+    "Dr.", "St.", "Jr.", "Sr.", "e.g.", "i.e.", "etc.", "a.m.", "p.m.",
+)
+
+private const val ABBR_DOT = '\u0001'
+
+/**
+ * Split text into sentences with abbreviations protected — the flash
+ * builder's split_sentences, ported to Kotlin. Boundaries are found
+ * by scanning for terminal punctuation (with an optional closing
+ * quote) followed by whitespace and slicing there, so no lookbehind
+ * is needed. Pure (no Android) so unit tests can cover it directly.
+ */
+internal fun splitSentences(text: String): List<String> {
+    val normalized = text.replace(Regex("\\s+"), " ").trim()
+    if (normalized.isEmpty()) return emptyList()
+    var masked = normalized
+    for (abbr in SENTENCE_ABBREVIATIONS) {
+        masked = masked.replace(abbr, abbr.replace(".", ABBR_DOT.toString()))
+    }
+    val boundary = Regex("[.!?][\"”'’]?\\s+")
+    val sentences = mutableListOf<String>()
+    var start = 0
+    for (match in boundary.findAll(masked)) {
+        val end = match.range.last + 1
+        sentences.add(masked.substring(start, end).trim())
+        start = end
+    }
+    sentences.add(masked.substring(start).trim())
+    return sentences.map { it.replace(ABBR_DOT, '.') }.filter { it.isNotEmpty() }
+}
+
+private const val SENTENCES_PER_PARAGRAPH = 3
+
+/**
+ * A blank-line paragraph that is really a wall of sentences (desk-draft
+ * bodies arrive as one unbroken block — the 2026-11-28 wind body is
+ * 1,931 chars, 0 newlines, 11 sentences → exactly 1 paragraph) reads
+ * as one endless block. Split it into sentences and regroup 2–3 per
+ * paragraph (11 sentences → 4 paragraphs); a one- or two-sentence
+ * paragraph is left untouched. Pure (no Android) so unit tests can
+ * cover it directly.
+ */
+internal fun splitLongParagraph(paragraph: String): List<String> {
+    val sentences = splitSentences(paragraph)
+    if (sentences.size <= 2) return listOf(paragraph.trim())
+    return sentences.chunked(SENTENCES_PER_PARAGRAPH).map { it.joinToString(" ") }
+}
 
 /**
  * Stored full body for a cached/saved story, as paragraphs — the
@@ -466,6 +539,62 @@ private fun formatStoryTime(publishedMillis: Long): String {
 }
 
 /**
+ * Aspect-aware hero (2026-11-28, wind-story layout fix): the 9:16
+ * portrait poster was forced into a 16:9 box with ContentScale.Crop,
+ * showing only the middle ~32% of its height — the baked-in title
+ * band, sliced mid-glyph at the box edge, duplicating the headline.
+ * The orientation comes from the image's intrinsic size (Coil painter
+ * state): landscape keeps the 16:9 Crop exactly as today (the Black
+ * Friday landscape hero is unchanged); portrait shows the whole
+ * image at its natural aspect with a 480dp max-height cap, so nothing
+ * is ever sliced — never Fit-inside-16:9, which letterboxes and
+ * shrinks the poster. While the image is still loading its size is
+ * unknown, so the box starts 16:9 and settles once loaded. Rounded
+ * corners + a thin border make the image read as its own element,
+ * not a continuation of the headline.
+ */
+@Composable
+private fun StoryHero(imageUrl: String?, title: String) {
+    val painter = rememberAsyncImagePainter(model = imageUrl)
+    val intrinsicSize = (painter.state as? AsyncImagePainter.State.Success)
+        ?.painter?.intrinsicSize
+    // Natural portrait aspect (width / height), or null for landscape /
+    // square / still loading — those keep the 16:9 box.
+    val portraitRatio: Float? = intrinsicSize
+        ?.takeIf { it.width > 0f && it.height > 0f && it.height > it.width }
+        ?.let { it.width / it.height }
+    val ratio = portraitRatio ?: (16f / 9f)
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        val naturalHeight = maxWidth / ratio
+        // Portrait: cap the height so a 9:16 poster does not eat the
+        // screen; the width shrinks with it so the aspect is kept.
+        val heroHeight = if (portraitRatio != null) minOf(naturalHeight, 480.dp) else naturalHeight
+        val heroWidth = if (portraitRatio != null) heroHeight * ratio else maxWidth
+        Box(
+            modifier = Modifier
+                .width(heroWidth)
+                .height(heroHeight)
+                .clip(StarBrookShapes.card)
+                .border(1.dp, StarBrookColors.border, StarBrookShapes.card),
+            contentAlignment = Alignment.Center,
+        ) {
+            LiveStarMark(size = 48.dp)
+            if (!imageUrl.isNullOrBlank()) {
+                Image(
+                    painter = painter,
+                    contentDescription = title,
+                    contentScale = if (portraitRatio != null) ContentScale.Fit else ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+        }
+    }
+}
+
+/**
  * Native read view: title, source + time, hero image, and the FULL
  * article body — extracted live via story-body-extract, or stored in
  * the row for StarBrook Originals. When extraction is blocked the
@@ -584,23 +713,8 @@ fun ReadScreen(
                         color = StarBrookColors.textSecondary,
                     )
                 }
-                Spacer(modifier = Modifier.height(16.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LiveStarMark(size = 48.dp)
-                    if (!story.image.isNullOrBlank()) {
-                        AsyncImage(
-                            model = story.image,
-                            contentDescription = story.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.matchParentSize(),
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.height(24.dp))
+                StoryHero(imageUrl = story.image, title = story.title)
                 Spacer(modifier = Modifier.height(16.dp))
                 when (val body = s.body) {
                     is BodyState.Ready -> {
