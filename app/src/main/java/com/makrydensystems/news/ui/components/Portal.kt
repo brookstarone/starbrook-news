@@ -61,12 +61,14 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.makrydensystems.news.data.AuthResult
 import com.makrydensystems.news.data.MasterRoomStatus
 import com.makrydensystems.news.data.NewsroomPrefs
+import com.makrydensystems.news.data.PortalRepository.ShelfSyncResult
 import com.makrydensystems.news.data.SettingsStore
 import com.makrydensystems.news.data.StarBrookApi
 import com.makrydensystems.news.data.di.AppContainer
 import com.makrydensystems.news.ui.theme.StarBrookColors
 import com.makrydensystems.news.ui.theme.StarBrookShapes
 import com.makrydensystems.news.ui.theme.StarBrookType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -373,12 +375,19 @@ private class PortalViewModel(private val container: AppContainer) : ViewModel()
         runCatching { repo.syncNewsroomPrefsOnSignIn() }.getOrNull()?.let { merged ->
             _prefs.value = merged
         }
-        val synced = runCatching { repo.syncShelf() }.getOrDefault(false)
-        _syncMessage.value = if (synced) {
-            "Shelf synced across your devices."
-        } else {
-            "Couldn't reach the Shelf sync — your saves are safe on this device and will sync later."
+        // The sync result names the failure kind (no session / offline /
+        // expired sign-in / server hiccup) instead of a bare false —
+        // the Hub shows the matching sentence, so a silent nine-day
+        // failure like Nov 19–28 can never look like "not signed in"
+        // again. Cancellation is rethrown, never swallowed.
+        val syncResult = try {
+            repo.syncShelf()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ShelfSyncResult.Offline
         }
+        _syncMessage.value = syncResult.userMessage
         if (StarBrookApi.isOperator(email)) {
             _masterCards.value = runCatching { repo.masterRoomStatus() }.getOrDefault(emptyList())
         }
@@ -455,12 +464,14 @@ private class PortalViewModel(private val container: AppContainer) : ViewModel()
     fun syncNow() {
         viewModelScope.launch {
             _syncMessage.value = "Syncing your Shelf…"
-            val synced = runCatching { repo.syncShelf() }.getOrDefault(false)
-            _syncMessage.value = if (synced) {
-                "Shelf synced across your devices."
-            } else {
-                "Couldn't reach the Shelf sync — your saves are safe on this device and will sync later."
+            val syncResult = try {
+                repo.syncShelf()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ShelfSyncResult.Offline
             }
+            _syncMessage.value = syncResult.userMessage
         }
     }
 

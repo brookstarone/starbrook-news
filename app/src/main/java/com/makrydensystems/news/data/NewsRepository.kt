@@ -796,7 +796,7 @@ class NewsRepositoryImpl(
         editionSources[edition] = source
         val dao = db.cachedStoryDao()
         dao.clearEdition(edition)
-        dao.insertAll(stories.map { it.copy(edition = edition) })
+        dao.insertAll(withEditionPositions(stories, edition))
     }
 
     /** One edition file plus its build time (null when the file predates builtAt). */
@@ -960,4 +960,33 @@ class NewsRepositoryImpl(
 internal fun sortVideosForDisplay(videos: List<BriefingVideo>): List<BriefingVideo> =
     videos.sortedWith(
         compareByDescending<BriefingVideo> { it.date }.thenBy { it.manifestIndex },
+    )
+
+/**
+ * Feed-order fix (2026-11-28): stamp each story with its index in the
+ * edition JSON's flat `stories` list (0 = lead) and its edition key, so
+ * the Room cache preserves the edition's curated order. Pure (no
+ * Android) so unit tests can cover it directly. The DAO orders by
+ * [sortStoriesForDisplay]'s key; this is the insert side of the same
+ * contract. The old `stories.map { it.copy(edition = edition) }` kept
+ * no order at all, so the DAO's `ORDER BY published DESC` decided the
+ * feed — and a re-stamped amendment (Black Friday, 2026-11-28:
+ * `published` rewritten to amendment time, the newest timestamp in
+ * the edition) leapfrogged the lead.
+ */
+internal fun withEditionPositions(stories: List<Story>, edition: String): List<Story> =
+    stories.mapIndexed { index, story ->
+        story.copy(edition = edition, editionPosition = index)
+    }
+
+/**
+ * The feed order for one edition's cached stories: flat-list position
+ * first, original publish time only as a tiebreak. Mirrors
+ * CachedStoryDao.storiesForEdition's `ORDER BY editionPosition ASC,
+ * published DESC` so the in-memory order and the Room order can never
+ * disagree. Pure (no Android) so unit tests can cover it directly.
+ */
+internal fun sortStoriesForDisplay(stories: List<Story>): List<Story> =
+    stories.sortedWith(
+        compareBy<Story> { it.editionPosition }.thenByDescending { it.published },
     )
