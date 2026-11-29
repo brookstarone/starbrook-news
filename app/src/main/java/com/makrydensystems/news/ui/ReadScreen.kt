@@ -33,6 +33,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import coil.compose.AsyncImagePainter
+import coil.compose.LocalImageLoader
 import coil.compose.rememberAsyncImagePainter
 import com.makrydensystems.news.data.ExtractResult
 import com.makrydensystems.news.data.NewsRepository
@@ -555,7 +556,11 @@ private fun formatStoryTime(publishedMillis: Long): String {
  */
 @Composable
 private fun StoryHero(imageUrl: String?, title: String) {
-    val painter = rememberAsyncImagePainter(model = imageUrl)
+    // Coil 2.x has no model-only overload: imageLoader is a required arg.
+    val painter = rememberAsyncImagePainter(
+        model = imageUrl,
+        imageLoader = LocalImageLoader.current,
+    )
     val intrinsicSize = (painter.state as? AsyncImagePainter.State.Success)
         ?.painter?.intrinsicSize
     // Natural portrait aspect (width / height), or null for landscape /
