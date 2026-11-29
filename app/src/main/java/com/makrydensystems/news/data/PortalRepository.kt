@@ -1,9 +1,11 @@
 package com.makrydensystems.news.data
 
+import android.util.Log
 import com.makrydensystems.news.data.StarBrookApi.SUPABASE_ANON_KEY
 import com.makrydensystems.news.data.StarBrookApi.SUPABASE_URL
 import com.makrydensystems.news.data.local.AppDatabase
 import com.makrydensystems.news.data.model.SavedStoryEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -44,9 +46,23 @@ import java.security.MessageDigest
 //     id = client UUID, url_hash = lowercase hex SHA-1 of the canonical
 //     URL (tracking params stripped), partial unique index
 //     (user_id, url_hash) WHERE deleted=false, deleted=true rows are
-//     tombstones. Upsert mirrors portal.js upsertRules():
-//     POST /rest/v1/shelf_items?on_conflict=user_id,url_hash with
+//     tombstones. Upsert:
+//     POST /rest/v1/shelf_items?on_conflict=id with
 //     Prefer: resolution=merge-duplicates,return=minimal.
+//     `id` is the conflict target — NOT (user_id, url_hash): the only
+//     unique index on those columns is PARTIAL (WHERE deleted=false),
+//     and Postgres rejects a bare ON CONFLICT (user_id, url_hash)
+//     against it (42P10: no unique or exclusion constraint matching
+//     the ON CONFLICT specification). That is exactly what the app
+//     sent until 2026-11-28, so EVERY push failed server-side and
+//     syncShelf() swallowed it — nothing landed from the phone after
+//     the last web-portal save (2026-11-19) while local Room held 27
+//     stories. Verified live 2026-11-28: bare (user_id, url_hash)
+//     → 42P10; ON CONFLICT (id) → OK (both in a rolled-back
+//     transaction). `id` is deterministic per URL
+//     (UUID.nameUUIDFromBytes("shelf:<link>")), so re-saves still
+//     converge to one row, and a tombstone PATCH revives on re-save
+//     because the upsert carries deleted=false on the same id.
 //     Deletes are tombstones, never hard deletes:
 //     PATCH /rest/v1/shelf_items?user_id=eq.<uid>&url_hash=eq.<hash>
 //     body { deleted: true }.
@@ -237,13 +253,87 @@ class PortalRepository(
     // --- Shelf sync (Room saved_stories <-> shelf_items) ---
 
     /**
+     * The outcome of one [syncShelf] round trip — the failure KIND, not
+     * just false. Until 2026-11-28 syncShelf() returned Boolean and
+     * swallowed every exception, so nine days of failed pushes looked
+     * exactly like "not signed in" and nobody could tell a dead token
+     * from a dead network from a server rejection. Every kind maps to
+     * one plain sentence ([userMessage]) for the Hub; the log line
+     * carries the kind + HTTP status + PostgREST code — never a token,
+     * URL, title, or body.
+     */
+    sealed interface ShelfSyncResult {
+        /** Whole round trip completed. */
+        data class Success(val pushed: Int, val pulled: Int) : ShelfSyncResult
+
+        /** Some rows landed and some did not (or the pull failed while
+         * the push ran): the next sync retries the rest. Local data is
+         * untouched either way. */
+        data class Partial(
+            val pushed: Int,
+            val failed: Int,
+            val pullFailed: Boolean,
+        ) : ShelfSyncResult
+
+        /** No usable session: no token (signed out, or the refresh was
+         * rejected and the session was cleared) or no user id. */
+        data object NoSession : ShelfSyncResult
+
+        /** Transport failure (offline / DNS / timeout). */
+        data object Offline : ShelfSyncResult
+
+        /** The server said 401: the session died (refresh rejected, or
+         * the token the server sees is no longer valid). Sign in again. */
+        data object Unauthorized : ShelfSyncResult
+
+        /** Any other non-2xx from the server (e.g. 400 code 42P10 — the
+         * old on_conflict target the partial index rejects). [status] is
+         * the HTTP status, [code] the PostgREST error code if any. */
+        data class ServerError(val status: Int, val code: String?) : ShelfSyncResult
+
+        /** True when the round trip completed (all rows, or none were
+         * due). Partial counts as NOT succeeded — the Hub says so. */
+        val succeeded: Boolean get() = this is Success
+
+        /** One plain sentence for the Hub. No internals, no codes. */
+        val userMessage: String
+            get() = when (this) {
+                is Success -> "Shelf synced across your devices."
+                is Partial -> "Some saves didn't sync — try Sync again. Your saves are safe on this device."
+                NoSession -> "Sign in to sync your Shelf — your saves are safe on this device."
+                Offline -> "Couldn't reach the Shelf sync — your saves are safe on this device and will sync later."
+                Unauthorized -> "Your sign-in expired — sign in again to sync your Shelf."
+                is ServerError -> "The Shelf service had a hiccup — your saves are safe on this device and will sync later."
+            }
+    }
+
+    /** Log one sync failure: kind + HTTP status + PostgREST code only.
+     * Never a token, URL, title, or body. */
+    private fun logShelfFailure(stage: String, error: Throwable) {
+        val result = shelfSyncFailureOf(error)
+        val detail = when (result) {
+            is ShelfSyncResult.ServerError -> "status=${result.status} code=${result.code}"
+            else -> result.javaClass.simpleName
+        }
+        Log.w(SHELF_TAG, "shelf $stage failed: $detail")
+    }
+
+    /**
      * Converge local Room and server Shelf, both ways. Pull first
      * (remote rows not in Room are inserted locally), then push (local
      * rows missing or newer remotely are upserted). Tombstones
-     * (deleted=true) remove the local row. Best-effort: any failure
-     * returns false and local data is untouched. Call on sign-in, on
-     * Hub open, and from the Hub's Sync button. Returns true when the
-     * round trip completed.
+     * (deleted=true) remove the local row. Best-effort: a failure
+     * never wipes local data and never crashes — local Room is always
+     * the source of truth on screen, the server is the sync target.
+     * Call on sign-in, on Hub open, and from the Hub's Sync button.
+     *
+     * Failure handling (2026-11-28, the nine-day silent failure):
+     * a failed pull NO LONGER blocks the push, and one failed row NO
+     * LONGER aborts the rest — each stage records its own failure and
+     * the result names the kind ([ShelfSyncResult]) instead of a bare
+     * false. The push upserts ON CONFLICT (id): the old
+     * (user_id, url_hash) target is rejected by Postgres (42P10)
+     * because that unique index is partial — see the file header.
      *
      * NOTE for the coordinator: the card bookmark toggle writes Room
      * only (NewsRepository.saveStory/unsaveStory). A save made while
@@ -252,13 +342,15 @@ class PortalRepository(
      * this task did not own. Deletes made on another device converge
      * here via tombstones.
      */
-    suspend fun syncShelf(): Boolean = withContext(Dispatchers.IO) {
-        val token = auth.validAccessToken() ?: return@withContext false
+    suspend fun syncShelf(): ShelfSyncResult = withContext(Dispatchers.IO) {
+        val token = auth.validAccessToken() ?: return@withContext ShelfSyncResult.NoSession
         val uid = auth.userId()
-        if (uid.isBlank()) return@withContext false
+        if (uid.isBlank()) return@withContext ShelfSyncResult.NoSession
+        val deviceId = settings.deviceId()
+        // --- Pull (best-effort: a failed pull must not block the push) ---
+        var pulled = 0
+        var pullFailed = false
         try {
-            val deviceId = settings.deviceId()
-            // --- Pull ---
             val remote = fetchRemoteShelf(token, uid)
             val local = db.savedStoryDao().savedStories().first()
             val localByHash = local.associateBy { urlHash(it.link) }
@@ -269,22 +361,40 @@ class PortalRepository(
                     db.savedStoryDao().insert(item.toEntity())
                 }
             }
-            // --- Push: every local row upserts (merge-duplicates on
-            // (user_id, url_hash) converges re-saves to one row). ---
-            val refreshedLocal = db.savedStoryDao().savedStories().first()
-            for (row in refreshedLocal) {
+            pulled = remote.count { !it.deleted }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            pullFailed = true
+            logShelfFailure("pull", e)
+        }
+        // --- Push: every local row upserts (merge-duplicates on id
+        // converges re-saves to one row). One bad row must not abort
+        // the rest — record it and keep going. ---
+        var pushed = 0
+        var failed = 0
+        val refreshedLocal = db.savedStoryDao().savedStories().first()
+        for (row in refreshedLocal) {
+            try {
                 val body = shelfUpsertBody(uid, deviceId, row)
                 val request = restRequest(
                     "POST",
-                    "/rest/v1/shelf_items?on_conflict=user_id,url_hash",
+                    "/rest/v1/shelf_items?on_conflict=$SHELF_UPSERT_ON_CONFLICT",
                     body, token,
                     prefer = "resolution=merge-duplicates,return=minimal",
                 )
                 execute(request)
+                pushed++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed++
+                logShelfFailure("push", e)
             }
-            true
-        } catch (e: Exception) {
-            false
+        }
+        when {
+            failed == 0 && !pullFailed -> ShelfSyncResult.Success(pushed, pulled)
+            else -> ShelfSyncResult.Partial(pushed, failed, pullFailed)
         }
     }
 
@@ -595,6 +705,36 @@ class PortalRepository(
         }
     }
 }
+
+/**
+ * The PostgREST conflict target for the shelf upsert. `id` — the
+ * deterministic per-URL UUID (see PortalRepository.shelfUpsertBody) —
+ * NOT (user_id, url_hash): the only unique index on those columns is
+ * partial (WHERE deleted=false) and Postgres rejects it as an
+ * ON CONFLICT target (42P10). Pinned here so a future edit cannot
+ * silently reintroduce the nine-day silent failure.
+ */
+internal const val SHELF_UPSERT_ON_CONFLICT = "id"
+
+private const val SHELF_TAG = "ShelfSync"
+
+/**
+ * Map a sync failure to its [PortalRepository.ShelfSyncResult] kind.
+ * Pure (no Android, no network) so unit tests can cover it directly.
+ * PortalApiException IS an IOException, so it must be matched first.
+ * A bare IOException is transport (offline); anything else is an
+ * unexpected local failure, reported as a server error with no status
+ * rather than hidden.
+ */
+internal fun shelfSyncFailureOf(error: Throwable): PortalRepository.ShelfSyncResult =
+    when (error) {
+        is PortalApiException -> when (error.status) {
+            401 -> PortalRepository.ShelfSyncResult.Unauthorized
+            else -> PortalRepository.ShelfSyncResult.ServerError(error.status, error.code)
+        }
+        is IOException -> PortalRepository.ShelfSyncResult.Offline
+        else -> PortalRepository.ShelfSyncResult.ServerError(0, null)
+    }
 
 /** One remote shelf row, as pulled from shelf_items. */
 private data class RemoteShelfItem(
