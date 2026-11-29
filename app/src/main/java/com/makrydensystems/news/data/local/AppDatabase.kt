@@ -38,7 +38,12 @@ import kotlinx.coroutines.flow.Flow
     // v5 (reader-expand fix 2026-11-28): Story and SavedStoryEntity
     // gain body (the edition JSON's full text for Originals / desk
     // drafts, kept through the Shelf).
-    version = 5,
+    // v6 (feed-order fix 2026-11-28): Story gains editionPosition (its
+    // index in the edition JSON's flat `stories` list) so the app feed
+    // renders the edition's curated order instead of published DESC —
+    // a re-stamped amendment no longer leapfrogs the lead. Destructive
+    // migration wipes the refetchable cache on upgrade.
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -51,7 +56,14 @@ abstract class AppDatabase : RoomDatabase() {
 
 @Dao
 interface CachedStoryDao {
-    @Query("SELECT * FROM cached_stories WHERE edition = :edition ORDER BY published DESC")
+    // Feed order = the edition's curated flat-list order (2026-11-28):
+    // editionPosition ASC, with published DESC only as a tiebreak for
+    // rows stamped before v6 (none survive the destructive migration,
+    // but the tiebreak is free). ORDER BY published DESC alone let a
+    // re-stamped amendment leapfrog the lead — Black Friday's amendment
+    // re-stamped `published` to amendment time, so the app led with
+    // Black Friday while the website led with Netanyahu.
+    @Query("SELECT * FROM cached_stories WHERE edition = :edition ORDER BY editionPosition ASC, published DESC")
     suspend fun storiesForEdition(edition: String): List<Story>
 
     /**
