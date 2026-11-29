@@ -1,6 +1,7 @@
 package com.makrydensystems.news.ui
 
 import com.makrydensystems.news.data.ExtractResult
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,11 +16,12 @@ import org.junit.Test
  * terminal (Found + Unavailable), even when the edition entry
  * carried the full text.
  *
- * JVM-only: [bodyForUrlStory] is pure and takes the extraction as
- * a lambda, so tests can prove extraction is never invoked when a
- * stored body exists. The full [ReadViewModel] branch is covered by
- * CI compile + the phone tap-test (the ViewModel is private to
- * ReadScreen).
+ * JVM-only: [bodyForUrlStory] is suspend (its extraction lambda is
+ * suspend, matching ReadViewModel.extract) and takes the extraction
+ * as a lambda, so tests can prove extraction is never invoked when a
+ * stored body exists — each test runs it under [runBlocking]. The
+ * full [ReadViewModel] branch is covered by CI compile + the phone
+ * tap-test (the ViewModel is private to ReadScreen).
  */
 class ReaderStoredBodyFirstTest {
 
@@ -29,7 +31,7 @@ class ReaderStoredBodyFirstTest {
     )
 
     @Test
-    fun storedBodyWinsAndExtractionNeverRuns() {
+    fun storedBodyWinsAndExtractionNeverRuns() = runBlocking {
         var extractCalled = false
         val body = bodyForUrlStory(stored) {
             extractCalled = true
@@ -40,7 +42,7 @@ class ReaderStoredBodyFirstTest {
     }
 
     @Test
-    fun storedBodyWinsEvenWhenExtractionWouldSucceed() {
+    fun storedBodyWinsEvenWhenExtractionWouldSucceed() = runBlocking {
         // The stored edition text is authoritative: a live extract
         // must not replace it (or get the chance to fail over it).
         var extractCalled = false
@@ -53,7 +55,7 @@ class ReaderStoredBodyFirstTest {
     }
 
     @Test
-    fun noStoredBodyExtractsLive() {
+    fun noStoredBodyExtractsLive() = runBlocking {
         val body = bodyForUrlStory(null) {
             ExtractResult.Ok("Live paragraph one.\n\nLive paragraph two.")
         }
@@ -64,7 +66,7 @@ class ReaderStoredBodyFirstTest {
     }
 
     @Test
-    fun noStoredBodyExtractionFailureIsUnavailable() {
+    fun noStoredBodyExtractionFailureIsUnavailable() = runBlocking {
         var extractCalled = false
         val body = bodyForUrlStory(null) {
             extractCalled = true

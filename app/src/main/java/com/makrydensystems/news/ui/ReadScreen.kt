@@ -199,13 +199,14 @@ internal fun storedBodyParagraphs(story: Story): List<String>? =
  * of extraction. Now the stored body wins whenever one exists and
  * extraction never runs for it; extraction runs only when there is
  * no stored body, so a failed extraction can no longer discard
- * stored text. Pure (no Android) so unit tests can cover it
- * directly; [extract] is a lambda so tests can prove it is never
- * invoked when a stored body exists.
+ * stored text. Suspend (the extraction lambda is suspend, matching
+ * ReadViewModel.extract); still JVM-only, no Android, so unit tests
+ * can cover it directly; [extract] is a lambda so tests can prove it
+ * is never invoked when a stored body exists.
  */
-internal fun bodyForUrlStory(
+internal suspend fun bodyForUrlStory(
     storedParagraphs: List<String>?,
-    extract: () -> ExtractResult,
+    extract: suspend () -> ExtractResult,
 ): BodyState {
     if (storedParagraphs != null) return BodyState.Ready(storedParagraphs)
     return when (val extracted = extract()) {
