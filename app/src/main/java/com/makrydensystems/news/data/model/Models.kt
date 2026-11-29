@@ -60,6 +60,20 @@ data class Story(
     // never read by the UI. It is a composite-PK column so the same story
     // can sit in both edition caches.
     @Transient val edition: String = "",
+    // Room-only: this story's index in the edition JSON's flat `stories`
+    // list (0 = lead). The website renders the flat list in order; the
+    // app MUST do the same — ORDER BY published DESC let a re-stamped
+    // amendment leapfrog the lead (Black Friday, 2026-11-28: the
+    // amendment re-stamped `published` to amendment time, the newest
+    // timestamp in the edition, so the app led with Black Friday while
+    // the website led with Netanyahu). Stamped at insert by
+    // NewsRepository.refreshEdition (mapIndexed — the same R-40
+    // manifestIndex precedent as videos). @Transient = not part of the
+    // network JSON; Room still persists it as a column, like `edition`
+    // above. `published` keeps meaning "original publish time" — a
+    // future amendment stamps `amended_at` in the JSON instead of
+    // rewriting `published`.
+    @Transient val editionPosition: Int = 0,
 )
 
 // ---------------------------------------------------------------------------
