@@ -371,7 +371,10 @@ fun FeaturedCard(
                 }
                 // R-41: a missing timestamp renders no time element —
                 // never "Source · ~2920w ago". The source alone stands.
-                val time = formatRelativeTime(story.published)
+                // (2026-11-28: same for an IMPLAUSIBLE timestamp — a
+                // March 2021 `published` on a Nov 2026 story rendered
+                // "296w ago". formatStoryRelativeTime hides both.)
+                val time = formatStoryRelativeTime(story.published)
                 val meta = listOf(story.source, time)
                     .filter { it.isNotBlank() }.joinToString(" · ")
                 Text(
@@ -451,13 +454,19 @@ fun NewsCard(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = formatRelativeTime(story.published),
-                style = StarBrookType.caption,
-                color = StarBrookColors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // Implausible-date guard (2026-11-28, "296w ago" bug):
+            // a missing or years-off `published` renders no time line
+            // at all instead of a nonsense age.
+            val time = formatStoryRelativeTime(story.published)
+            if (time.isNotBlank()) {
+                Text(
+                    text = time,
+                    style = StarBrookType.caption,
+                    color = StarBrookColors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (!story.excerpt.isNullOrBlank()) {
                 Text(
                     text = story.excerpt,

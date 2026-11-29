@@ -143,7 +143,7 @@ fun LiveNowRow(
             modifier = Modifier.weight(1f, fill = false),
         )
         val time = item.age?.takeIf { it.isNotBlank() }
-            ?: formatRelativeTime(item.published)
+            ?: formatStoryRelativeTime(item.published)
         Text(
             text = time,
             style = StarBrookType.caption,

@@ -32,6 +32,7 @@ import coil.compose.AsyncImage
 import com.makrydensystems.news.data.ExtractResult
 import com.makrydensystems.news.data.NewsRepository
 import com.makrydensystems.news.data.di.AppContainer
+import com.makrydensystems.news.data.model.isPlausibleStoryPublished
 import com.makrydensystems.news.data.model.Breaking
 import com.makrydensystems.news.data.model.Story
 import com.makrydensystems.news.openWebUrl
@@ -84,7 +85,7 @@ private sealed interface ReadState {
     data object Missing : ReadState
 }
 
-private sealed interface BodyState {
+internal sealed interface BodyState {
     /** No full body and no article URL to fetch one from — excerpt only. */
     data object None : BodyState
 
@@ -187,6 +188,33 @@ private fun paragraphsOf(body: String): List<String> =
 internal fun storedBodyParagraphs(story: Story): List<String>? =
     story.body?.takeIf { it.isNotBlank() }?.let { paragraphsOf(it) }
 
+/**
+ * Body resolution for a cached/saved story that ALSO has an article
+ * URL — stored-body-first (2026-11-28). Build 33 only consulted the
+ * stored body when there was NO URL at all, so a story with a URL
+ * went straight to live extraction and a failed extraction was
+ * terminal (Found + Unavailable): the Black Friday story has a URL,
+ * no body in its edition entry, and extraction fails — and any
+ * amended entry that DOES carry a body was still ignored in favour
+ * of extraction. Now the stored body wins whenever one exists and
+ * extraction never runs for it; extraction runs only when there is
+ * no stored body, so a failed extraction can no longer discard
+ * stored text. Suspend (the extraction lambda is suspend, matching
+ * ReadViewModel.extract); still JVM-only, no Android, so unit tests
+ * can cover it directly; [extract] is a lambda so tests can prove it
+ * is never invoked when a stored body exists.
+ */
+internal suspend fun bodyForUrlStory(
+    storedParagraphs: List<String>?,
+    extract: suspend () -> ExtractResult,
+): BodyState {
+    if (storedParagraphs != null) return BodyState.Ready(storedParagraphs)
+    return when (val extracted = extract()) {
+        is ExtractResult.Ok -> BodyState.Ready(paragraphsOf(extracted.body))
+        is ExtractResult.Unavailable -> BodyState.Unavailable
+    }
+}
+
 private class ReadViewModel(
     private val repo: NewsRepository,
     private val link: String,
@@ -228,7 +256,10 @@ private class ReadViewModel(
      *     what rescues breaking/live taps, whose URLs are usually NOT
      *     in today's editions (verified live 2026-11-19: the Al
      *     Jazeera breaking URL is in neither edition, title unmatched,
-     *     but extraction returns 2,439 chars). When extraction fails
+     *     but extraction returns 2,439 chars). It runs ONLY when the
+     *     story carries no stored body (stored-body-first, 2026-11-28:
+     *     a stored body wins over extraction, so a failed extraction
+     *     can no longer discard stored text). When extraction fails
      *     and step 4 found an excerpt, the story resolves to Found
      *     with the excerpt shown instead of bare Unavailable.
      *  6. Honest [ReadState.Unavailable] when extraction is blocked
@@ -306,18 +337,18 @@ private class ReadViewModel(
             null
         }
         if (story != null && resolvedArticleUrl != null) {
-            return when (val extracted = extract(resolvedArticleUrl)) {
-                is ExtractResult.Ok -> ReadState.Found(
-                    story = story,
-                    body = BodyState.Ready(paragraphsOf(extracted.body)),
-                    articleUrl = resolvedArticleUrl,
-                )
-                is ExtractResult.Unavailable -> ReadState.Found(
-                    story = story,
-                    body = BodyState.Unavailable,
-                    articleUrl = resolvedArticleUrl,
-                )
-            }
+            // Stored-body-first (2026-11-28): a cached/saved story
+            // whose edition entry carries the full body shows it
+            // directly — live extraction is not attempted first and
+            // cannot fail terminally over stored text. Extraction
+            // runs only when there is no stored body.
+            return ReadState.Found(
+                story = story,
+                body = bodyForUrlStory(storedBodyParagraphs(story)) {
+                    extract(resolvedArticleUrl)
+                },
+                articleUrl = resolvedArticleUrl,
+            )
         }
         if (story != null) {
             // Reader-expand fix (2026-11-28): a cached story whose
@@ -421,7 +452,10 @@ private class ReadViewModel(
 }
 
 private fun formatStoryTime(publishedMillis: Long): String {
-    if (publishedMillis <= 0L) return ""
+    // Implausible-date guard (2026-11-28, "296w ago" bug): a stored
+    // `published` years off (or missing) has no honest rendering —
+    // hide the time rather than printing a wrong date.
+    if (!isPlausibleStoryPublished(publishedMillis)) return ""
     val diffMin = (System.currentTimeMillis() - publishedMillis) / 60_000L
     return when {
         diffMin < 1 -> "Just now"

@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -106,11 +107,23 @@ private fun openPortal(navController: NavController, reason: String? = null) {
  * plain browser when Custom Tabs is unavailable, and does nothing
  * when no browser can open the URL at all — the tap never crashes
  * the app. Never a WebView.
+ *
+ * The Custom Tab intent is pinned to a resolved provider first
+ * (2026-11-28): a bare `CustomTabsIntent.Builder().build()
+ * .launchUrl(...)` sets no package, so the fired intent is a plain
+ * ACTION_VIEW and phones with no default browser show the system
+ * "Open with" chooser instead of the in-app tab. When no Custom
+ * Tabs browser exists on the device, the ACTION_VIEW fallback below
+ * is the correct behaviour — the chooser is honest there.
  */
 internal fun openWebUrl(context: Context, url: String) {
     val uri = Uri.parse(url)
     val launched = runCatching {
-        CustomTabsIntent.Builder().build().launchUrl(context, uri)
+        val customTabsIntent = CustomTabsIntent.Builder().build()
+        CustomTabsClient.getPackageName(context, null)?.let { pkg ->
+            customTabsIntent.intent.setPackage(pkg)
+        }
+        customTabsIntent.launchUrl(context, uri)
     }.isSuccess
     if (!launched) {
         runCatching {
