@@ -392,6 +392,14 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
                 // route: no top bar / bottom nav — the screen carries
                 // its own "← Back to Portal" button, and system back
                 // pops to the Hub.
+                // Signed-in only: the behind-the-scenes view is gated
+                // by the Makryden log-in. The Hub hides the card when
+                // signed out; this guard covers a stale back-stack
+                // entry or a deep link.
+                if (!isSignedIn) {
+                    LaunchedEffect(Unit) { navController.popBackStack() }
+                    return@composable
+                }
                 NewsroomScreen(
                     container = container,
                     onBack = { navController.popBackStack() },

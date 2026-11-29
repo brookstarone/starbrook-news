@@ -613,29 +613,30 @@ fun PortalHubScreen(
             color = StarBrookColors.textPrimary,
         )
 
-        // Newsroom control (v1, read-only): visible signed-in or not —
-        // the data is public. Placed at the top of the Hub so it is
-        // reachable in every Hub state, including the unconfigured /
-        // signed-out branches below.
-        Surface(
-            shape = StarBrookShapes.card,
-            color = StarBrookColors.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+        // Newsroom control (v1, read-only): signed-in only — the
+        // behind-the-scenes view is gated by the Makryden log-in.
+        // Signed-out users never see the card.
+        if (signedIn) {
+            Surface(
+                shape = StarBrookShapes.card,
+                color = StarBrookColors.surface,
             ) {
-                Text(
-                    text = "Newsroom",
-                    style = StarBrookType.title,
-                    color = StarBrookColors.textPrimary,
-                )
-                Text(
-                    text = "Editions, business videos, breaking, markets, and newsroom health — read-only.",
-                    style = StarBrookType.bodySmall,
-                    color = StarBrookColors.textSecondary,
-                )
-                PortalGoldButton(text = "Open Newsroom", onClick = onOpenNewsroom)
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Newsroom",
+                        style = StarBrookType.title,
+                        color = StarBrookColors.textPrimary,
+                    )
+                    Text(
+                        text = "Editions, business videos, breaking, markets, and newsroom health — read-only.",
+                        style = StarBrookType.bodySmall,
+                        color = StarBrookColors.textSecondary,
+                    )
+                    PortalGoldButton(text = "Open Newsroom", onClick = onOpenNewsroom)
+                }
             }
         }
 

@@ -259,7 +259,12 @@ class AppUpdateChecker(
         context.startActivity(intent)
     }
 
-    private fun fetchManifest(): AppUpdateManifest {
+    // The manifest fetch does blocking network I/O, so it must run off
+    // the main thread: both callers (the Settings manual check and the
+    // daily auto-check) run on Main, and blocking network I/O on Main
+    // throws NetworkOnMainThreadException — so the check could never
+    // succeed from either path. (2026-11-29, Build 38.)
+    private suspend fun fetchManifest(): AppUpdateManifest = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(StarBrookApi.STORAGE_BASE + UPDATE_MANIFEST_URL_SUFFIX)
             .header("User-Agent", "StarBrookNews/1.0 (Android)")
@@ -267,7 +272,7 @@ class AppUpdateChecker(
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             val text = response.body?.string() ?: throw IOException("Empty response")
-            return json.decodeFromString<AppUpdateManifest>(text)
+            json.decodeFromString<AppUpdateManifest>(text)
         }
     }
 
