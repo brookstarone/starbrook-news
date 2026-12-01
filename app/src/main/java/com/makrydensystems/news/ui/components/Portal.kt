@@ -255,24 +255,13 @@ fun LoginForm(
             }
         }
 
-        Button(
+        // One button system (2026-12-01): the same PortalGoldButton the
+        // Hub auth form uses — the inline duplicate is gone.
+        PortalGoldButton(
+            text = if (isLoading) "Signing in…" else "Sign in",
             onClick = ::submit,
             enabled = !isLoading,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = StarBrookColors.gold,
-                contentColor = StarBrookColors.onGold,
-                disabledContainerColor = StarBrookColors.surfaceVariant,
-                disabledContentColor = StarBrookColors.textSecondary,
-            ),
-            shape = StarBrookShapes.chip,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                text = if (isLoading) "Signing in…" else "Sign in",
-                style = StarBrookType.label,
-                modifier = Modifier.padding(vertical = 6.dp),
-            )
-        }
+        )
         Text(
             text = "Free to read — no paywall, no ads. Signing in is optional and only adds your prefs, Shelf sync, and the Master Room.",
             style = StarBrookType.caption,
@@ -921,11 +910,11 @@ fun PortalHubScreen(
 
         // Exit 2 — back to News, bottom of the Hub.
         PortalGoldButton(text = "Back to News", onClick = onBack)
-        // Tall bottom spacer: the raised 64dp gold Portal star floats
+        // Tall bottom spacer: the raised 56dp gold Portal star floats
         // above the bottom bar and covered the last buttons (the gold
         // "Save news settings" button was hidden under it). This lets
         // the whole Hub scroll up clear of the star and the bar.
-        Spacer(modifier = Modifier.height(96.dp))
+        Spacer(modifier = Modifier.height(88.dp))
     }
 }
 
@@ -987,13 +976,14 @@ fun AccountRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
+            // Real button (2026-12-01): sign-out is an action, not
+            // navigation — the Hub's bottom "Sign out" outline button
+            // is the same call; this row gets the same treatment in
+            // compact form. Same onClick as the old text link.
+            PortalOutlineButton(
                 text = "Sign out",
-                style = StarBrookType.label,
-                color = StarBrookColors.gold,
-                modifier = Modifier
-                    .clickable(onClick = onSignOut)
-                    .padding(8.dp),
+                onClick = onSignOut,
+                fillWidth = false,
             )
         }
     }
@@ -1227,15 +1217,36 @@ fun MasterRoomCard(
 // way back to News — the Hub always shows "← Back to News" at the top
 // AND at the bottom, the bottom nav stays reachable (the Hub is a
 // top-level route), and system back pops to News.
+//
+// Button system (2026-12-01, app-wide redesign — the whole app uses
+// these two, nothing else, for actions):
+//   * Primary action → PortalGoldButton: gold fill, onGold label.
+//   * Secondary action → PortalOutlineButton: gold outline on surface.
+//   * Both are 48dp tall, chip radius, StarBrookType.label.
+//   * A text link is acceptable ONLY for navigation ("‹ Back") and
+//     in-field affordances (Show/Hide password) — never for an action
+//     like "Read at source", "Try again", "Save", "Clear", or "Save ZIP".
+//   * [fillWidth] false is for places a full-width button cannot go:
+//     dialog confirm/dismiss slots, buttons sitting in a Row beside
+//     other content ("Change ZIP", "See all live updates"), and the
+//     quick chips. The button then sizes to its label, still 48dp.
+//   * Save toggle: filled gold when saved, outline when not (the card
+//     SaveButton keeps its own press-scale treatment; the reader uses
+//     these two with the ★/☆ labels).
 // ---------------------------------------------------------------------------
 
-/** The gold primary button: 48dp tall, full width by default, gold fill. */
+/**
+ * The gold primary button: 48dp tall, full width by default, gold fill.
+ * [fillWidth] false sizes the button to its label (dialogs, Row ends)
+ * instead of stretching across the screen — still 48dp tall.
+ */
 @Composable
 fun PortalGoldButton(
     text: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    fillWidth: Boolean = true,
 ) {
     Button(
         onClick = onClick,
@@ -1248,20 +1259,25 @@ fun PortalGoldButton(
         ),
         shape = StarBrookShapes.chip,
         modifier = modifier
-            .fillMaxWidth()
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .height(48.dp),
     ) {
         Text(text = text, style = StarBrookType.label)
     }
 }
 
-/** The secondary button: same size and shape, gold outline on surface. */
+/**
+ * The secondary button: same size and shape, gold outline on surface.
+ * [fillWidth] false sizes the button to its label (dialogs, Row ends)
+ * instead of stretching across the screen — still 48dp tall.
+ */
 @Composable
 fun PortalOutlineButton(
     text: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    fillWidth: Boolean = true,
 ) {
     Button(
         onClick = onClick,
@@ -1274,7 +1290,7 @@ fun PortalOutlineButton(
         ),
         shape = StarBrookShapes.chip,
         modifier = modifier
-            .fillMaxWidth()
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .height(48.dp),
     ) {
         Text(text = text, style = StarBrookType.label)
@@ -1301,10 +1317,13 @@ private fun starPath(width: Float, height: Float): Path {
 }
 
 /**
- * The raised gold Portal star for the bottom bar: a 64dp gold circle
+ * The raised gold Portal star for the bottom bar: a 56dp gold circle
  * that sits proud of the bar (the caller offsets it upward), a drawn
  * gold-on-dark star, and the word "Portal" under it — labelled, not
- * just an icon, so nobody has to guess what it does.
+ * just an icon, so nobody has to guess what it does. 56dp since the
+ * 2026-12-01 UI upgrade (was 64dp): the star keeps its presence
+ * without crowding the four tabs, and the bottom bar's middle slot
+ * is sized to it.
  */
 @Composable
 fun PortalStarButton(
@@ -1315,7 +1334,7 @@ fun PortalStarButton(
     val onGold = StarBrookColors.onGold
     Surface(
         modifier = modifier
-            .size(64.dp)
+            .size(56.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         shape = CircleShape,
@@ -1327,7 +1346,7 @@ fun PortalStarButton(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Canvas(modifier = Modifier.size(24.dp)) {
+            Canvas(modifier = Modifier.size(20.dp)) {
                 drawPath(starPath(size.width, size.height), onGold)
             }
             Text(

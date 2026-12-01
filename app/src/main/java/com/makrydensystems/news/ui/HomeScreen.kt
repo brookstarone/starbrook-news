@@ -1,11 +1,10 @@
 package com.makrydensystems.news.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,18 +12,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,7 +32,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -53,9 +53,6 @@ import com.makrydensystems.news.data.model.LiveItem
 import com.makrydensystems.news.data.model.Story
 import com.makrydensystems.news.data.model.isBusinessVideo
 import com.makrydensystems.news.ui.components.BreakingStrip
-import com.makrydensystems.news.ui.components.DRAWER_SECTIONS
-import com.makrydensystems.news.ui.components.DrawerSection
-import com.makrydensystems.news.ui.components.DrawerSectionKind
 import com.makrydensystems.news.ui.components.EmptyState
 import com.makrydensystems.news.ui.components.ErrorState
 import com.makrydensystems.news.ui.components.FeaturedCard
@@ -64,13 +61,15 @@ import com.makrydensystems.news.ui.components.LiveTicker
 import com.makrydensystems.news.ui.components.MarketsSection
 import com.makrydensystems.news.ui.components.NewsCard
 import com.makrydensystems.news.ui.components.OriginalsSection
+import com.makrydensystems.news.ui.components.PortalOutlineButton
 import com.makrydensystems.news.ui.components.SectionHeader
-import com.makrydensystems.news.ui.components.SectionsDrawer
 import com.makrydensystems.news.ui.components.SkeletonList
 import com.makrydensystems.news.ui.components.VideoCard
 import com.makrydensystems.news.ui.theme.StarBrookColors
 import com.makrydensystems.news.ui.theme.StarBrookShapes
+import com.makrydensystems.news.ui.theme.StarBrookSpacing
 import com.makrydensystems.news.ui.theme.StarBrookType
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -83,6 +82,9 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/** Live auto-refresh interval (2026-12-01 UI upgrade): 5 minutes. */
+private const val LIVE_AUTO_REFRESH_MS = 5L * 60 * 1000
+
 private class HomeViewModel(
     private val repo: NewsRepository,
     private val settings: SettingsStore,
@@ -90,7 +92,7 @@ private class HomeViewModel(
     val edition: StateFlow<String> = settings.editionFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "morning")
 
-    // Drawer section selection (SectionsDrawer): null = Top Stories = the
+    // Strip section selection: null = Top Stories = the
     // whole edition, unfiltered. Any other value filters Home to that
     // section's stories (STORIES/MARKETS), expands the videos list
     // (VIDEO), or routes off Home (WEATHER — via HomeScreen's callback).
@@ -99,6 +101,16 @@ private class HomeViewModel(
 
     fun selectSection(section: DrawerSection?) {
         _selectedSection.value = section
+    }
+
+    // Live pause (2026-12-01 UI upgrade): one switch for the whole
+    // live block — the ticker's auto-advance AND the auto-refresh
+    // below. Pausing means "don't move anything while I read".
+    private val _livePaused = MutableStateFlow(false)
+    val livePaused: StateFlow<Boolean> = _livePaused.asStateFlow()
+
+    fun setLivePaused(paused: Boolean) {
+        _livePaused.value = paused
     }
 
     // Retry trigger (DEFECT 1, design-audit gap #5): the feed flows below
@@ -118,6 +130,24 @@ private class HomeViewModel(
     // refresh is already running is a no-op.
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    // Live auto-refresh (2026-12-01 UI upgrade): the live feeds
+    // re-fetch every 5 min while Home lives, so Live now stays fresh
+    // without a pull — silently (no indicator) and never while live
+    // updates are paused or a refresh is already running. A re-fetch
+    // re-renders the same cache-first data, so the scroll position
+    // survives. The init sits after refreshTick on purpose: the
+    // coroutine reads it on its first tick, never during construction.
+    init {
+        viewModelScope.launch {
+            while (true) {
+                delay(LIVE_AUTO_REFRESH_MS)
+                if (!_isRefreshing.value && !_livePaused.value) {
+                    refreshTick.value += 1
+                }
+            }
+        }
+    }
 
     // The current edition load, shared: the stories list and the
     // fallback label below both read it, and two collectors must not
@@ -143,10 +173,10 @@ private class HomeViewModel(
             // eleven live sections, so the prefs filter alone no longer
             // drops Sports / Faith / Science / Entertainment / Gaming /
             // Fashion (6 of 17 in the 2026-11-24 morning edition). A
-            // drawer section's stories still always pass — the active
-            // drawer section overrides a Settings toggle-off, and Home
+            // strip section's stories still always pass — the active
+            // strip section overrides a Settings toggle-off, and Home
             // then filters the displayed list to that section. With no
-            // drawer section active this is the prefs filter on its own.
+            // strip section active this is the prefs filter on its own.
             val active = if (selected != null &&
                 (selected.kind == DrawerSectionKind.STORIES ||
                     selected.kind == DrawerSectionKind.MARKETS)
@@ -260,7 +290,7 @@ fun HomeScreen(
     onBreakingClick: (Breaking) -> Unit,
     onLiveClick: (LiveItem) -> Unit,
     onSearchClick: () -> Unit,
-    // Drawer "Weather" destination. Default no-op so existing callers
+    // Strip "Weather" destination. Default no-op so existing callers
     // compile; MainActivity wires this to the Weather route.
     onWeatherClick: () -> Unit = {},
     // Bookmark seam (portal agent owns the receiving side): [isSignedIn]
@@ -307,15 +337,15 @@ fun HomeScreen(
         onVideoClick(video)
     }
 
-    // Section navigation (drawer): null = Top Stories = whole edition.
+    // Section navigation (strip): null = Top Stories = whole edition.
     val selectedSection by vm.selectedSection.collectAsState()
-    val drawerSelected = selectedSection ?: DRAWER_SECTIONS.first()
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val stripSelected = selectedSection ?: DRAWER_SECTIONS.first()
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val livePaused by vm.livePaused.collectAsState()
 
     // Index of the "Video briefings" header in the LazyColumn, computed
-    // from the same states that build the list: sections button, search,
+    // from the same states that build the list: section strip, search,
     // update banner (when an unseen breaking video exists), breaking,
     // top breaking card (when the newest video is a flash), ticker,
     // edition switcher, stories block, spacer, Live header, live block,
@@ -350,14 +380,13 @@ fun HomeScreen(
         7 + bannerItems + tickerItems + storyItems + liveItems
     }
 
-    // One drawer tap = close the drawer, then go: Weather routes off
-    // Home, Video scrolls to the (expanded) videos list, every story
-    // section scrolls to the top of its filtered list. Mirrors the
-    // website drawer (navGo + closeDrawer in news_new_main.js).
-    fun onDrawerSelect(section: DrawerSection) {
+    // One strip tap = go: Weather routes off Home, Video scrolls to
+    // the (expanded) videos list, every story section scrolls to the
+    // top of its filtered list. Mirrors the website drawer (navGo in
+    // news_new_main.js) — the strip IS the drawer, horizontal.
+    fun onSectionSelect(section: DrawerSection) {
         vm.selectSection(if (section.kind == DrawerSectionKind.ALL) null else section)
         scope.launch {
-            drawerState.close()
             when (section.kind) {
                 DrawerSectionKind.WEATHER -> onWeatherClick()
                 DrawerSectionKind.VIDEO -> {
@@ -370,60 +399,37 @@ fun HomeScreen(
         }
     }
 
-    SectionsDrawer(
-        drawerState = drawerState,
-        selected = drawerSelected,
-        onSelect = ::onDrawerSelect,
-        modifier = modifier,
-    ) {
     // Pull-to-refresh (the empty state promises it): the same
     // refresh() the Try again buttons use — one tick re-collects
     // every feed. The indicator clears when the feed re-emits.
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = { vm.refresh() },
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
     ) {
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
             .background(StarBrookColors.background)
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = StarBrookSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.section),
     ) {
         item {
-            // Sections drawer entry — the website's nav drawer, native.
-            // The gold label shows the active section.
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp)
-                    .clickable { scope.launch { drawerState.open() } },
-                shape = StarBrookShapes.chip,
-                color = StarBrookColors.surfaceVariant,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Sections",
-                        style = StarBrookType.body,
-                        color = StarBrookColors.textPrimary,
-                    )
-                    Text(
-                        text = drawerSelected.label,
-                        style = StarBrookType.label,
-                        color = StarBrookColors.gold,
-                    )
-                }
-            }
+            // Section strip (2026-12-01 UI upgrade): the website's nav
+            // drawer, horizontal — Top Stories is the default, the
+            // active section is the gold chip. One item in the list, so
+            // videoHeaderIndex below is untouched.
+            SectionStrip(
+                selected = stripSelected,
+                onSelect = ::onSectionSelect,
+                modifier = Modifier.padding(top = 12.dp),
+            )
         }
         item {
-            // Search entry — a real field, not decoration.
+            // Search entry — a real field, not decoration. Tapping
+            // opens the full Search screen (that is the expansion:
+            // the compact row is the icon, Search is the field).
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -432,12 +438,20 @@ fun HomeScreen(
                 shape = StarBrookShapes.chip,
                 color = StarBrookColors.surfaceVariant,
             ) {
-                Text(
-                    text = "Search StarBrook News…",
-                    style = StarBrookType.bodySmall,
-                    color = StarBrookColors.textSecondary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SearchGlyph()
+                    Text(
+                        text = "Search StarBrook News…",
+                        style = StarBrookType.bodySmall,
+                        color = StarBrookColors.textSecondary,
+                    )
+                }
             }
         }
         // UPDATE BANNER (2026-11-23, Nvidia gap): a breaking flash that
@@ -456,6 +470,12 @@ fun HomeScreen(
             BreakingStrip(
                 breaking = breaking,
                 onClick = { breaking?.let { onBreakingClick(it) } },
+                // Watch rides on the strip only when a breaking video
+                // exists for this story — otherwise the strip stays
+                // text-only and the video card below carries the play.
+                onWatch = topBreakingVideo?.let { video ->
+                    { handleVideoClick(video) }
+                },
             )
         }
         // TOP BREAKING VIDEO CARD (same gap): when the newest breaking
@@ -477,6 +497,11 @@ fun HomeScreen(
                         LiveTicker(
                             items = state.value,
                             onItemClick = { onLiveClick(it) },
+                            // One pause for the whole live block: this
+                            // also stops the 5-minute auto-refresh, so
+                            // pausing never moves the reader's position.
+                            paused = livePaused,
+                            onPausedChange = { vm.setLivePaused(it) },
                         )
                     }
                 }
@@ -561,7 +586,16 @@ fun HomeScreen(
             }
         }
         item { Spacer(modifier = Modifier.height(12.dp)) }
-        item { SectionHeader(title = "Live now") }
+        item {
+            // Pause / Resume lives on the timeline header: the same
+            // switch as the ticker's own control, so pausing stops
+            // the ticker advance AND the auto-refresh.
+            SectionHeader(
+                title = "Live now",
+                actionLabel = if (livePaused) "Resume" else "Pause",
+                onAction = { vm.setLivePaused(!livePaused) },
+            )
+        }
         when (val state = liveState) {
             is FeedState.Loading -> item { SkeletonList(count = 3) }
             is FeedState.Error -> item {
@@ -569,8 +603,12 @@ fun HomeScreen(
             }
             is FeedState.Data -> {
                 val items = if (showAllLive) state.value else state.value.take(3)
-                items(items) { live ->
-                    LiveNowRow(item = live, onClick = { onLiveClick(live) })
+                itemsIndexed(items) { index, live ->
+                    LiveNowRow(
+                        item = live,
+                        onClick = { onLiveClick(live) },
+                        isLast = index == items.lastIndex,
+                    )
                 }
                 if (state.value.size > 3) {
                     item {
@@ -578,23 +616,16 @@ fun HomeScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End,
                         ) {
-                            OutlinedButton(
+                            // One button system (2026-12-01): the same
+                            // gold-outline secondary, content-sized (the
+                            // old OutlinedButton was transparent-container;
+                            // the system secondary fills with surface).
+                            // Same label, same onClick.
+                            PortalOutlineButton(
+                                text = if (showAllLive) "Show less" else "See all live updates",
                                 onClick = { showAllLive = !showAllLive },
-                                shape = StarBrookShapes.chip,
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = Color.Transparent,
-                                    contentColor = StarBrookColors.gold,
-                                ),
-                                border = BorderStroke(1.dp, StarBrookColors.gold),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                                modifier = Modifier.height(48.dp),
-                            ) {
-                                Text(
-                                    text = if (showAllLive) "Show less" else "See all live updates",
-                                    style = StarBrookType.label,
-                                    maxLines = 1,
-                                )
-                            }
+                                fillWidth = false,
+                            )
                         }
                     }
                 }
@@ -608,7 +639,7 @@ fun HomeScreen(
                 ErrorState(message = state.message, onRetry = { vm.refresh() })
             }
             is FeedState.Data -> {
-                // Drawer "Video" shows the whole daily list (briefings +
+                // Strip "Video" shows the whole daily list (briefings +
                 // flashes — 8 live 2026-11-19); otherwise the home row
                 // shows the pinned set (R-45): latest morning + evening
                 // briefings first, then the newest flash + business
@@ -624,13 +655,13 @@ fun HomeScreen(
             }
         }
         // SECTIONS (Wave 2): Originals + Business. Originals render
-        // only on Top Stories (no drawer filter active — a filter means
+        // only on Top Stories (no strip filter active — a filter means
         // "only this section"). Business renders on Top Stories AND on
-        // the drawer-Business view (R-22): the drawer view used to hide
+        // the strip-Business view (R-22): the Business view used to hide
         // the markets ticker from the very view that advertises it.
         // They sit BELOW the video block on purpose: videoHeaderIndex
         // above counts the items above "Video briefings", and anything
-        // inserted above it would shift the drawer scroll target.
+        // inserted above it would shift the strip scroll target.
         if (selectedSection == null) {
             when (val state = originalsState) {
                 is FeedState.Loading -> {}
@@ -646,7 +677,7 @@ fun HomeScreen(
                 }
             }
         }
-        // R-22: in the drawer-Business view the filtered feed already
+        // R-22: in the strip-Business view the filtered feed already
         // owns the business stories — MarketsSection renders the ticker
         // line only there, so the stories are never listed twice. On
         // Top Stories it keeps its stories + ticker, as before.
@@ -664,7 +695,6 @@ fun HomeScreen(
             }
         }
         item { Spacer(modifier = Modifier.height(24.dp)) }
-    }
     }
     }
 }
@@ -728,9 +758,9 @@ internal fun editionFallbackNote(requestedEdition: String, sourceEdition: String
 }
 
 /**
- * Stories shown for the active drawer section (null = Top Stories =
+ * Stories shown for the active strip section (null = Top Stories =
  * the whole edition, unfiltered). STORIES and MARKETS both filter by
- * the edition JSON's lowercase `section` value — the Business drawer
+ * the edition JSON's lowercase `section` value — the Business strip
  * entry filters to "business".
  */
 private fun visibleStoriesFor(stories: List<Story>, active: DrawerSection?): List<Story> {
@@ -742,6 +772,115 @@ private fun visibleStoriesFor(stories: List<Story>, active: DrawerSection?): Lis
         null
     } ?: return stories
     return stories.filter { it.section.lowercase() == wanted }
+}
+
+// ---------------------------------------------------------------------------
+// Section strip model — moved here from SectionsDrawer.kt in the
+// 2026-12-01 UI upgrade, when the modal drawer became the horizontal
+// strip. Labels + order are AUTHORITATIVE from the website drawer,
+// verified live 2026-11-19 against both edition JSONs
+// (edition-morning.json + edition-evening.json, 15 stories each):
+// - Top Stories -> the whole edition, unfiltered (the website's
+//   topSection is the top of the page, not a story filter).
+// - Business -> the edition's Business section (its story carries
+//   section "business") + the atAGlance.markets strip.
+// - Weather -> the Weather screen (NWS, per-ZIP).
+// - Video -> the daily videos list from the briefing manifest.
+// - Oklahoma -> section "local"; Culture -> "culture"; Sports ->
+//   "sports"; Tech -> "tech"; Faith -> "faith"; Science -> "science".
+// - Entertainment -> "entertainment"; Gaming -> "gaming";
+//   Fashion -> "fashion" (R-02, 2026-11-24: the website drawer does
+//   not list these three, but the app must — without a row they were
+//   reachable only by guessing a search query).
+// - Saved is deliberately not listed (it lives in the bottom bar).
+// ---------------------------------------------------------------------------
+
+enum class DrawerSectionKind {
+    /** Whole edition, no filter (Top Stories). */
+    ALL,
+
+    /** Filter Home to one edition section's stories. */
+    STORIES,
+
+    /** Business view: the Business section's stories + markets strip. */
+    MARKETS,
+
+    /** Show the full daily videos list on Home. */
+    VIDEO,
+
+    /** Navigate to the Weather screen. */
+    WEATHER,
+}
+
+data class DrawerSection(
+    val label: String,
+    val kind: DrawerSectionKind,
+    /** Lowercase `section` value in edition-JSON stories, for STORIES/MARKETS. */
+    val storySection: String? = null,
+)
+
+val DRAWER_SECTIONS: List<DrawerSection> = listOf(
+    DrawerSection("Top Stories", DrawerSectionKind.ALL),
+    DrawerSection("Business", DrawerSectionKind.MARKETS, "business"),
+    DrawerSection("Weather", DrawerSectionKind.WEATHER),
+    DrawerSection("Video", DrawerSectionKind.VIDEO),
+    DrawerSection("Oklahoma", DrawerSectionKind.STORIES, "local"),
+    DrawerSection("Culture", DrawerSectionKind.STORIES, "culture"),
+    DrawerSection("Sports", DrawerSectionKind.STORIES, "sports"),
+    DrawerSection("Tech", DrawerSectionKind.STORIES, "tech"),
+    DrawerSection("Faith", DrawerSectionKind.STORIES, "faith"),
+    DrawerSection("Science", DrawerSectionKind.STORIES, "science"),
+    DrawerSection("Entertainment", DrawerSectionKind.STORIES, "entertainment"),
+    DrawerSection("Gaming", DrawerSectionKind.STORIES, "gaming"),
+    DrawerSection("Fashion", DrawerSectionKind.STORIES, "fashion"),
+)
+
+@Composable
+private fun SectionStrip(
+    selected: DrawerSection,
+    onSelect: (DrawerSection) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(StarBrookSpacing.chip),
+    ) {
+        items(DRAWER_SECTIONS) { section ->
+            val isSelected = section == selected
+            Surface(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable { onSelect(section) },
+                shape = StarBrookShapes.chip,
+                color = if (isSelected) StarBrookColors.gold else StarBrookColors.surfaceVariant,
+            ) {
+                Text(
+                    text = section.label,
+                    style = StarBrookType.label,
+                    color = if (isSelected) StarBrookColors.onGold else StarBrookColors.textPrimary,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
+        }
+    }
+}
+
+/** A magnifier glyph, drawn — no icon-font dependency. */
+@Composable
+private fun SearchGlyph(modifier: Modifier = Modifier) {
+    val color = StarBrookColors.textSecondary
+    Canvas(modifier = modifier.size(18.dp)) {
+        val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+        drawCircle(color, radius = size.width * 0.30f, center = Offset(size.width * 0.42f, size.height * 0.42f), style = stroke)
+        drawLine(
+            color,
+            Offset(size.width * 0.64f, size.height * 0.64f),
+            Offset(size.width * 0.86f, size.height * 0.86f),
+            strokeWidth = stroke.width,
+            cap = StrokeCap.Round,
+        )
+    }
 }
 
 @Composable

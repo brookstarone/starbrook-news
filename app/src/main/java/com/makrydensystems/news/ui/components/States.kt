@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -139,16 +137,10 @@ fun EmptyState(
             textAlign = TextAlign.Center,
         )
         if (actionLabel != null && onAction != null) {
-            Button(
-                onClick = onAction,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = StarBrookColors.gold,
-                    contentColor = StarBrookColors.onGold,
-                ),
-                shape = StarBrookShapes.chip,
-            ) {
-                Text(text = actionLabel, style = StarBrookType.label)
-            }
+            // One button system (2026-12-01): the old bare gold Button
+            // had no fixed height and read smaller than every other
+            // primary button. Same label, same onClick.
+            PortalGoldButton(text = actionLabel, onClick = onAction)
         }
     }
 }
@@ -195,15 +187,8 @@ fun ErrorState(
             color = StarBrookColors.textSecondary,
             textAlign = TextAlign.Center,
         )
-        Button(
-            onClick = onRetry,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = StarBrookColors.gold,
-                contentColor = StarBrookColors.onGold,
-            ),
-            shape = StarBrookShapes.chip,
-        ) {
-            Text(text = "Try again", style = StarBrookType.label)
-        }
+        // One button system (2026-12-01): same "Try again", now the
+        // 48dp gold primary every other retry in the app uses.
+        PortalGoldButton(text = "Try again", onClick = onRetry)
     }
 }

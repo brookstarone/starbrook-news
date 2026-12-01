@@ -46,6 +46,8 @@ import com.makrydensystems.news.ui.components.EmptyState
 import com.makrydensystems.news.ui.components.ErrorState
 import com.makrydensystems.news.ui.components.GoldOriginalBadge
 import com.makrydensystems.news.ui.components.LiveStarMark
+import com.makrydensystems.news.ui.components.PortalGoldButton
+import com.makrydensystems.news.ui.components.PortalOutlineButton
 import com.makrydensystems.news.ui.components.SkeletonList
 import com.makrydensystems.news.ui.theme.StarBrookColors
 import com.makrydensystems.news.ui.theme.StarBrookShapes
@@ -149,7 +151,12 @@ private fun sameArticleUrl(a: String, b: String): Boolean =
  * and the title — the same three keys the edition cache uses.
  * Returns null when the entry is a different story or its excerpt is
  * blank: the caller then falls through to the honest Unavailable
- * state. Pure (no Android) so unit tests can cover it directly.
+ * state. A blank excerpt still returns null even when the entry
+ * carries outlets — the outlet fallback lives in the caller
+ * (resolveOnce tries the live entry's outlet URLs before falling
+ * back to the excerpt path), so a blank `e` no longer strands the
+ * reader when outlets exist (2026-12-01, SoCal flood). Pure (no
+ * Android) so unit tests can cover it directly.
  */
 internal fun breakingReadStory(
     breaking: Breaking?,
@@ -289,6 +296,39 @@ internal suspend fun bodyForUrlStory(
     }
 }
 
+/** One URL the reader may try, with the source label to show when it is the one that reads. */
+internal data class ReadCandidate(val url: String, val sourceLabel: String?)
+
+/**
+ * Outlet fallback (2026-12-01, SoCal flood): the lead URL may be a
+ * video page with no article text while a corroborating outlet reads
+ * fine. Try each candidate in order; the first ExtractResult.Ok wins
+ * and is returned with its body. Null when every candidate failed —
+ * the caller then falls back to the breaking excerpt path (when one
+ * exists) or the honest Unavailable state. Candidates pointing at
+ * the same article ignoring tracking query params / fragments are
+ * tried once, not twice. Suspend (the extraction lambda is suspend,
+ * matching ReadViewModel.extract); still JVM-only, no Android, so
+ * unit tests can cover it directly; [extract] is a lambda so tests
+ * can drive it without a repository.
+ */
+internal suspend fun firstReadableCandidate(
+    candidates: List<ReadCandidate>,
+    extract: suspend (String) -> ExtractResult,
+): Pair<ReadCandidate, String>? {
+    val seen = mutableSetOf<String>()
+    for (candidate in candidates) {
+        val url = candidate.url.trim()
+        if (url.isBlank()) continue
+        if (!seen.add(stripQuery(url))) continue
+        when (val result = extract(url)) {
+            is ExtractResult.Ok -> return candidate to result.body
+            is ExtractResult.Unavailable -> continue
+        }
+    }
+    return null
+}
+
 private class ReadViewModel(
     private val repo: NewsRepository,
     private val link: String,
@@ -333,9 +373,13 @@ private class ReadViewModel(
      *     but extraction returns 2,439 chars). It runs ONLY when the
      *     story carries no stored body (stored-body-first, 2026-11-28:
      *     a stored body wins over extraction, so a failed extraction
-     *     can no longer discard stored text). When extraction fails
-     *     and step 4 found an excerpt, the story resolves to Found
-     *     with the excerpt shown instead of bare Unavailable.
+     *     can no longer discard stored text). Outlet fallback
+     *     (2026-12-01, SoCal flood): when the lead URL yields no text
+     *     (a video page), each outlet URL from the live breaking entry
+     *     is tried in order — the first readable one wins, with its
+     *     own source label and article URL. When extraction fails
+     *     everywhere and step 4 found an excerpt, the story resolves
+     *     to Found with the excerpt shown instead of bare Unavailable.
      *  6. Honest [ReadState.Unavailable] when extraction is blocked
      *     and no stored text exists, with the Read Original link —
      *     never a dead error.
@@ -403,12 +447,26 @@ private class ReadViewModel(
         // refreshBreaking() returns the live entry (null when no story
         // qualifies or detectedAt is stale, per the 6h web rule).
         // A failure here is swallowed: the extraction branches below
-        // still run and land on the honest Unavailable state.
-        val breakingStory = if (story == null) {
+        // still run and land on the honest Unavailable state. The live
+        // entry (not the Room row) is kept so the outlet fallback below
+        // can read its `outlets` — Room never stores them (@Ignore).
+        val breaking = if (story == null) {
             runCatching { repo.refreshBreaking() }.getOrNull()
-                ?.let { b -> breakingReadStory(b, link, title, articleUrl, parseReadLink(b.url).articleUrl) }
         } else {
             null
+        }
+        val breakingStory = breaking?.let { b ->
+            breakingReadStory(b, link, title, articleUrl, parseReadLink(b.url).articleUrl)
+        }
+        // Outlet fallback (2026-12-01, SoCal flood): the live entry's
+        // corroborating outlets, unwrapped to real article URLs the
+        // same way as the lead's `u` (an outlet `u` may itself be a
+        // read-page link carrying ?u=). Each outlet carries its own
+        // source label, shown when it is the one that reads.
+        val outletCandidates = breaking?.outlets.orEmpty().mapNotNull { outlet ->
+            val outletUrl = parseReadLink(outlet.url).articleUrl
+                ?: outlet.url.takeIf { it.isNotBlank() }
+            outletUrl?.let { ReadCandidate(it, outlet.source) }
         }
         if (story != null && resolvedArticleUrl != null) {
             // Stored-body-first (2026-11-28): a cached/saved story
@@ -446,30 +504,40 @@ private class ReadViewModel(
             }
         }
         if (resolvedArticleUrl != null) {
-            return when (val extracted = extract(resolvedArticleUrl)) {
-                is ExtractResult.Ok -> ReadState.Found(
-                    // The breaking entry's title/source are the real
-                    // ones; the extracted body is what renders.
-                    story = breakingStory ?: synthesizedStory(resolvedArticleUrl, extracted.body),
-                    body = BodyState.Ready(paragraphsOf(extracted.body)),
+            // Outlet fallback (2026-12-01, SoCal flood): the lead may
+            // be a video page with no article text while a
+            // corroborating outlet reads fine. Try the lead first,
+            // then each outlet in order; the first readable URL wins,
+            // with its own source label and article URL.
+            val candidates =
+                listOf(ReadCandidate(resolvedArticleUrl, breakingStory?.source)) + outletCandidates
+            val readable = firstReadableCandidate(candidates) { extract(it) }
+            if (readable != null) {
+                return foundFromReadable(readable.first, readable.second, breakingStory)
+            }
+            if (breakingStory != null) {
+                // All outlets failed and a breaking excerpt exists:
+                // the stored excerpt is shown (Found + Unavailable
+                // renders it) instead of the bare Unavailable state.
+                return ReadState.Found(
+                    story = breakingStory,
+                    body = BodyState.Unavailable,
                     articleUrl = resolvedArticleUrl,
                 )
-                is ExtractResult.Unavailable -> if (breakingStory != null) {
-                    // Breaking-reader fix: the stored excerpt is shown
-                    // (Found + Unavailable renders it) instead of the
-                    // bare Unavailable state with no text at all.
-                    ReadState.Found(
-                        story = breakingStory,
-                        body = BodyState.Unavailable,
-                        articleUrl = resolvedArticleUrl,
-                    )
-                } else {
-                    ReadState.Unavailable(
-                        title = title.ifBlank { hostLabel(resolvedArticleUrl) },
-                        articleUrl = resolvedArticleUrl,
-                        source = hostLabel(resolvedArticleUrl),
-                    )
-                }
+            }
+            return ReadState.Unavailable(
+                title = title.ifBlank { hostLabel(resolvedArticleUrl) },
+                articleUrl = resolvedArticleUrl,
+                source = hostLabel(resolvedArticleUrl),
+            )
+        }
+        if (outletCandidates.isNotEmpty()) {
+            // No lead article URL (the read link carried no ?u=) but
+            // the live entry lists outlets — try them before falling
+            // back to the excerpt-only state below.
+            val readable = firstReadableCandidate(outletCandidates) { extract(it) }
+            if (readable != null) {
+                return foundFromReadable(readable.first, readable.second, breakingStory)
             }
         }
         if (breakingStory != null) {
@@ -499,6 +567,33 @@ private class ReadViewModel(
             published = 0L,
             section = "national",
             image = null,
+        )
+    }
+
+    /**
+     * A readable URL's Found state (outlet fallback, 2026-12-01):
+     * the breaking entry's title/source when one matched, relabelled
+     * to the outlet that actually read (its own source label, e.g.
+     * "ABC News" when the CBS video lead failed); otherwise a shell
+     * synthesized from the winning URL. The articleUrl is the URL that
+     * read — never the failed lead — so "Read at source" and the save
+     * key both point at the text the user actually saw.
+     */
+    private fun foundFromReadable(
+        winner: ReadCandidate,
+        body: String,
+        breakingStory: Story?,
+    ): ReadState.Found {
+        val story = breakingStory?.copy(
+            source = winner.sourceLabel ?: breakingStory.source,
+            link = winner.url,
+        ) ?: synthesizedStory(winner.url, body).copy(
+            source = winner.sourceLabel ?: hostLabel(winner.url),
+        )
+        return ReadState.Found(
+            story = story,
+            body = BodyState.Ready(paragraphsOf(body)),
+            articleUrl = winner.url,
         )
     }
 
@@ -664,25 +759,22 @@ fun ReadScreen(
                     style = StarBrookType.body,
                     color = StarBrookColors.textSecondary,
                 )
-                if (s.articleUrl != null) {
+                // Real buttons (2026-12-01): the old bare gold text
+                // links read as body copy, not actions. Same intents
+                // as before — gold primary opens the article in the
+                // in-app Custom Tab, secondary retries the resolution.
+                val articleUrl = s.articleUrl
+                if (articleUrl != null) {
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = "Read at ${s.source ?: "the source"} ›",
-                        style = StarBrookType.label,
-                        color = StarBrookColors.gold,
-                        modifier = Modifier
-                            .padding(vertical = 12.dp)
-                            .clickable { openWebUrl(context, s.articleUrl) },
+                    PortalGoldButton(
+                        text = "Read at ${s.source ?: "the source"}",
+                        onClick = { openWebUrl(context, articleUrl) },
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
+                Spacer(modifier = Modifier.height(12.dp))
+                PortalOutlineButton(
                     text = "Try again",
-                    style = StarBrookType.label,
-                    color = StarBrookColors.gold,
-                    modifier = Modifier
-                        .padding(vertical = 12.dp)
-                        .clickable { vm.refresh() },
+                    onClick = { vm.refresh() },
                 )
                 Spacer(modifier = Modifier.height(24.dp))
             }
@@ -762,24 +854,22 @@ fun ReadScreen(
                             style = StarBrookType.bodySmall,
                             color = StarBrookColors.textSecondary,
                         )
-                        if (s.articleUrl != null) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Read at ${story.source} ›",
-                                style = StarBrookType.label,
-                                color = StarBrookColors.gold,
-                                modifier = Modifier
-                                    .padding(vertical = 12.dp)
-                                    .clickable { openWebUrl(context, s.articleUrl) },
+                        // Real buttons (2026-12-01): same treatment as
+                        // the bare Unavailable state — gold primary to
+                        // the source, secondary retry. Same intents as
+                        // the old gold text links.
+                        val articleUrl = s.articleUrl
+                        if (articleUrl != null) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            PortalGoldButton(
+                                text = "Read at ${story.source}",
+                                onClick = { openWebUrl(context, articleUrl) },
                             )
                         }
-                        Text(
+                        Spacer(modifier = Modifier.height(12.dp))
+                        PortalOutlineButton(
                             text = "Try again",
-                            style = StarBrookType.label,
-                            color = StarBrookColors.gold,
-                            modifier = Modifier
-                                .padding(vertical = 12.dp)
-                                .clickable { vm.refresh() },
+                            onClick = { vm.refresh() },
                         )
                     }
                     is BodyState.None -> {
@@ -798,16 +888,24 @@ fun ReadScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(24.dp))
-                Text(
-                    text = if (isSaved) "★ Saved to your Shelf" else "☆ Save to your Shelf",
-                    style = StarBrookType.label,
-                    color = StarBrookColors.gold,
-                    modifier = Modifier
-                        .padding(vertical = 12.dp)
-                        .clickable {
-                            scope.launch { vm.toggleSave() }
-                        },
-                )
+                // One button system (2026-12-01): saving is an action,
+                // not a text link — filled gold when saved, gold outline
+                // when not, the same filled/outline pair the cards'
+                // SaveButton uses. Same labels, same onClick; this
+                // reverses the reader fix's deliberate leave-as-is for
+                // this one control, because the app-wide rule is that a
+                // primary action is never a bare text link.
+                if (isSaved) {
+                    PortalGoldButton(
+                        text = "★ Saved to your Shelf",
+                        onClick = { scope.launch { vm.toggleSave() } },
+                    )
+                } else {
+                    PortalOutlineButton(
+                        text = "☆ Save to your Shelf",
+                        onClick = { scope.launch { vm.toggleSave() } },
+                    )
+                }
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }

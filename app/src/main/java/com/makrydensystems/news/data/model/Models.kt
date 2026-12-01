@@ -1,6 +1,7 @@
 package com.makrydensystems.news.data.model
 
 import androidx.room.Entity
+import androidx.room.Ignore
 import androidx.room.PrimaryKey
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -77,6 +78,23 @@ data class Story(
 )
 
 // ---------------------------------------------------------------------------
+// BreakingOutlet — one corroborating outlet from breaking.json's
+// "outlets" array: {"s","u","a"} (source display name, article URL,
+// age string). The 2026-12-01 SoCal flood case: the lead URL is a CBS
+// VIDEO page with no article text, while the corroborating ABC article
+// reads fine — the reader tries each outlet URL in order when the
+// lead yields no text. "u" may be a direct article URL or a read-page
+// link (?u=...), like the lead's "u"; the reader unwraps it the same
+// way. Decoded from the JSON only — never stored (see Breaking).
+// ---------------------------------------------------------------------------
+@Serializable
+data class BreakingOutlet(
+    @SerialName("s") val source: String,
+    @SerialName("u") val url: String,
+    @SerialName("a") val age: String? = null,
+)
+
+// ---------------------------------------------------------------------------
 // Breaking — breaking.json: {"breaking": null | {"t","s","a","n","u","e"},
 // "detectedAt": ISO-8601}. Live file was null when verified (2026-11-19
 // ~12:55 CST); the compact keys are confirmed from the live web page JS
@@ -109,6 +127,19 @@ data class Breaking(
     // pipeline has no real excerpt — never a headline repeat. Room
     // column too — the DB version bump in AppDatabase covers it.
     @SerialName("e") val excerpt: String? = null,
+    // Outlet fallback (2026-12-01, SoCal flood): breaking.json's
+    // "outlets" array — every corroborating outlet {s, u, a}. The
+    // reader tries each outlet URL in order when the lead URL (a
+    // video page, paywalled) yields no text. @Ignore: Room never
+    // stores it — no column, no migration, no version bump. That is
+    // safe because the live reader path uses refreshBreaking()'s
+    // decoded return value, not the Room row (NewsRepository returns
+    // the decoded entry when fresh; the breaking strip only ever
+    // reads title/source/age/outletCount/detectedAtMs off the cached
+    // row, never outlets). Absent on old JSON → empty list.
+    @SerialName("outlets")
+    @Ignore
+    val outlets: List<BreakingOutlet> = emptyList(),
 )
 
 // ---------------------------------------------------------------------------

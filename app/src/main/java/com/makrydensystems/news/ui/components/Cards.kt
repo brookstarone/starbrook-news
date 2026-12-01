@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
@@ -44,6 +43,7 @@ import coil.compose.AsyncImage
 import com.makrydensystems.news.data.model.BriefingVideo
 import com.makrydensystems.news.data.model.Story
 import com.makrydensystems.news.data.model.isBusinessVideo
+import com.makrydensystems.news.ui.theme.StarBrookBorders
 import com.makrydensystems.news.ui.theme.StarBrookColors
 import com.makrydensystems.news.ui.theme.StarBrookShapes
 import com.makrydensystems.news.ui.theme.StarBrookType
@@ -102,13 +102,9 @@ fun GoldOriginalBadge(modifier: Modifier = Modifier) {
 
 // ---------------------------------------------------------------------------
 // Card chrome shared by the rebuilt cards (web .card / .pill / .trust).
+// Radii are the shared StarBrookShapes tokens (cardSmall 14dp = the
+// site's --r-lg; cardImage 10dp) — no per-card literals.
 // ---------------------------------------------------------------------------
-
-/** Web `--r-lg` (14px): the site's card radius. */
-private val NewsCardShape = RoundedCornerShape(14.dp)
-
-/** Web card-image radius (10px): images sit inside the card padding. */
-private val NewsCardImageShape = RoundedCornerShape(10.dp)
 
 /**
  * Press feedback for buttons (DESIGN.md §8): 0.96 scale on press,
@@ -147,7 +143,7 @@ private fun SourcePill(
         modifier = modifier,
         shape = StarBrookShapes.chip,
         color = Color.Transparent,
-        border = BorderStroke(1.dp, StarBrookColors.gold),
+        border = BorderStroke(StarBrookBorders.gold, StarBrookColors.gold),
     ) {
         Text(
             text = source,
@@ -180,7 +176,7 @@ fun TrustBadge(
         shape = StarBrookShapes.chip,
         color = if (confirmed) StarBrookColors.gold else Color.Transparent,
         border = BorderStroke(
-            1.dp,
+            StarBrookBorders.gold,
             if (confirmed) StarBrookColors.gold else StarBrookColors.border,
         ),
     ) {
@@ -272,7 +268,7 @@ private fun SaveButton(
                 containerColor = Color.Transparent,
                 contentColor = StarBrookColors.gold,
             ),
-            border = BorderStroke(1.dp, StarBrookColors.gold),
+            border = BorderStroke(StarBrookBorders.gold, StarBrookColors.gold),
             contentPadding = PaddingValues(horizontal = 16.dp),
         ) {
             BookmarkGlyph(filled = false, glyphSize = 18.dp, color = StarBrookColors.gold)
@@ -310,7 +306,7 @@ fun FeaturedCard(
             .clickable(onClick = onClick),
         shape = StarBrookShapes.card,
         color = StarBrookColors.surface,
-        border = BorderStroke(1.dp, StarBrookColors.border),
+        border = BorderStroke(StarBrookBorders.card, StarBrookColors.border),
     ) {
         Column {
             Box {
@@ -419,9 +415,9 @@ fun NewsCard(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = NewsCardShape,
+        shape = StarBrookShapes.cardSmall,
         color = StarBrookColors.surface,
-        border = BorderStroke(1.dp, StarBrookColors.border),
+        border = BorderStroke(StarBrookBorders.card, StarBrookColors.border),
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -433,7 +429,7 @@ fun NewsCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
-                    .clip(NewsCardImageShape),
+                    .clip(StarBrookShapes.cardImage),
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -446,6 +442,20 @@ fun NewsCard(
                 if (story.isOriginal) {
                     GoldOriginalBadge()
                 }
+            }
+            // Category label (2026-12-01 UI upgrade): the section,
+            // gold uppercase, above the headline — the same label the
+            // featured lead already carries, so every card names its
+            // desk. A blank section renders nothing, never an empty line.
+            val section = formatSection(story.section)
+            if (section.isNotEmpty()) {
+                Text(
+                    text = section.uppercase(),
+                    style = StarBrookType.label,
+                    color = StarBrookColors.gold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Text(
                 text = story.title,

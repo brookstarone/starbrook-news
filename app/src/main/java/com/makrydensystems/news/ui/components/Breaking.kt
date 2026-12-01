@@ -1,24 +1,23 @@
 package com.makrydensystems.news.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -26,7 +25,6 @@ import androidx.compose.ui.unit.sp
 import com.makrydensystems.news.data.model.Breaking
 import com.makrydensystems.news.data.model.LiveItem
 import com.makrydensystems.news.ui.theme.StarBrookColors
-import com.makrydensystems.news.ui.theme.StarBrookShapes
 import com.makrydensystems.news.ui.theme.StarBrookType
 
 /**
@@ -52,17 +50,27 @@ internal fun breakingAgeText(breaking: Breaking, nowMillis: Long = System.curren
  * treatment. The strip sits inside the feed's 16dp edge padding, so
  * it is inset rather than edge-to-edge — the band styling is the
  * web's, the inset is the list's.
+ *
+ * 2026-12-01 UI upgrade — the strip is a ticker, not a banner: the
+ * headline wraps in full (no truncation — a breaking headline must
+ * never lose its ending to an ellipsis), the verified feed excerpt
+ * ("e") renders as a short summary under it when the pipeline
+ * carries one, and [onWatch] adds a gold Watch button when a
+ * breaking video exists for this story (Home passes it only then).
+ * Content changes animate instead of jumping.
  */
 @Composable
 fun BreakingStrip(
     breaking: Breaking?,
     onClick: () -> Unit,
+    onWatch: (() -> Unit)? = null,
 ) {
     if (breaking == null) return
     Column(modifier = Modifier.fillMaxWidth()) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize()
                 .clickable(onClick = onClick),
             shape = RectangleShape,
             color = StarBrookColors.liveRed,
@@ -87,9 +95,16 @@ fun BreakingStrip(
                         text = breaking.title,
                         style = StarBrookType.title,
                         color = StarBrookColors.textPrimary,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
                     )
+                    if (!breaking.excerpt.isNullOrBlank()) {
+                        Text(
+                            text = breaking.excerpt,
+                            style = StarBrookType.bodySmall,
+                            color = StarBrookColors.redsoft,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     val meta = buildList {
                         add(breaking.source)
                         breakingAgeText(breaking)?.let { add(it) }
@@ -102,6 +117,14 @@ fun BreakingStrip(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (onWatch != null) {
+                        PortalGoldButton(
+                            text = "▶ Watch",
+                            onClick = onWatch,
+                            fillWidth = false,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
                 }
             }
         }
@@ -115,41 +138,68 @@ fun BreakingStrip(
 }
 
 /**
- * One Live now row: green pulsing dot + headline + time, on a single
- * line. The Mix's compact vertical list — no horizontal swipe, no
- * wall. The headline takes the remaining width and ellipsizes; the
- * time never wraps and never gets pushed off the edge.
+ * One Live now timeline entry (2026-12-01 UI upgrade): a real
+ * timeline, not a flat list — a red pulsing dot on a vertical rail
+ * (the rail connects to the next entry unless [isLast]), the
+ * timestamp on its own line above the headline, and the headline
+ * wrapping to two lines. The order is the feed's own order
+ * (latest.json, newest first) — the timeline never re-sorts data.
+ * Tapping opens the story.
  */
 @Composable
 fun LiveNowRow(
     item: LiveItem,
     onClick: () -> Unit,
+    isLast: Boolean = false,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 9.dp),
+            .padding(vertical = 9.dp)
+            .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
-        LiveDot()
-        Text(
-            text = item.title,
-            style = StarBrookType.bodySmall,
-            color = StarBrookColors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Column(
+            modifier = Modifier
+                .width(16.dp)
+                .fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            RedLiveDot(modifier = Modifier.padding(top = 5.dp))
+            if (!isLast) {
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .weight(1f)
+                        .padding(top = 4.dp)
+                        .background(StarBrookColors.border),
+                )
+            }
+        }
+        Column(
             modifier = Modifier.weight(1f, fill = false),
-        )
-        val time = item.age?.takeIf { it.isNotBlank() }
-            ?: formatStoryRelativeTime(item.published)
-        Text(
-            text = time,
-            style = StarBrookType.caption,
-            color = StarBrookColors.textSecondary,
-            maxLines = 1,
-        )
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            val time = item.age?.takeIf { it.isNotBlank() }
+                ?: formatStoryRelativeTime(item.published)
+            if (time.isNotBlank()) {
+                Text(
+                    text = time,
+                    style = StarBrookType.caption,
+                    color = StarBrookColors.textSecondary,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                text = item.title,
+                style = StarBrookType.bodySmall,
+                color = StarBrookColors.textPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -180,25 +230,17 @@ fun SectionHeader(
             modifier = Modifier.weight(1f, fill = false),
         )
         if (actionLabel != null && onAction != null) {
-            OutlinedButton(
+            // One button system (2026-12-01): the same gold-outline
+            // secondary every other trailing action uses, content-sized
+            // (the old OutlinedButton was transparent-container; the
+            // system secondary fills with surface — the same fill as
+            // every other secondary button in the app).
+            PortalOutlineButton(
+                text = actionLabel,
                 onClick = onAction,
-                shape = StarBrookShapes.chip,
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = Color.Transparent,
-                    contentColor = StarBrookColors.gold,
-                ),
-                border = BorderStroke(1.dp, StarBrookColors.gold),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                modifier = Modifier
-                    .padding(start = 12.dp)
-                    .height(48.dp),
-            ) {
-                Text(
-                    text = actionLabel,
-                    style = StarBrookType.label,
-                    maxLines = 1,
-                )
-            }
+                fillWidth = false,
+                modifier = Modifier.padding(start = 12.dp),
+            )
         }
     }
 }

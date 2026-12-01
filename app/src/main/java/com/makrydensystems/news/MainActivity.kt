@@ -245,9 +245,9 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
                     )
                     // The raised gold Portal star, centred on the bar and
                     // lifted above it — labelled "Portal", unmissable.
-                    // It sits on the Weather/Saved boundary; the tab
-                    // icons sit ~45dp either side of centre, the star
-                    // is 64dp wide, so no tab icon or label is covered.
+                    // It sits in the bar's empty middle slot; the tab
+                    // icons sit one slot either side of centre, the star
+                    // is 56dp wide, so no tab icon or label is covered.
                     PortalStarButton(
                         onClick = {
                             dismissPortalHint()
@@ -255,14 +255,14 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
                         },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .offset(y = (-18).dp),
+                            .offset(y = (-14).dp),
                     )
                     if (showPortalHint) {
                         PortalCoachMark(
                             onDismiss = { dismissPortalHint() },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .offset(y = (-92).dp)
+                                .offset(y = (-84).dp)
                                 .padding(horizontal = 16.dp),
                         )
                     }

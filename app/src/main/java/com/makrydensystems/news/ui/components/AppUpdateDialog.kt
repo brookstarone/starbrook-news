@@ -5,11 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -58,21 +56,25 @@ fun AppUpdateDialog(
                         style = StarBrookType.body,
                     )
                 },
+                // One button system (2026-12-01): the update is the
+                // primary action — a real gold button, not gold text.
+                // Dialog slots take the content-sized form
+                // (fillWidth = false); "Later" is the outline secondary.
+                // Same onClicks, same labels.
                 confirmButton = {
-                    TextButton(
+                    PortalGoldButton(
+                        text = "Update",
                         onClick = onUpdate,
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = StarBrookColors.gold,
-                        ),
-                    ) {
-                        Text(text = "Update", style = StarBrookType.label)
-                    }
+                        fillWidth = false,
+                    )
                 },
                 dismissButton = {
                     if (!manifest.mandatory) {
-                        TextButton(onClick = onLater) {
-                            Text(text = "Later", style = StarBrookType.label)
-                        }
+                        PortalOutlineButton(
+                            text = "Later",
+                            onClick = onLater,
+                            fillWidth = false,
+                        )
                     }
                 },
                 properties = DialogProperties(
@@ -124,20 +126,19 @@ fun AppUpdateDialog(
                     )
                 },
                 confirmButton = {
-                    TextButton(
+                    PortalGoldButton(
+                        text = "Install",
                         onClick = onInstall,
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = StarBrookColors.gold,
-                        ),
-                    ) {
-                        Text(text = "Install", style = StarBrookType.label)
-                    }
+                        fillWidth = false,
+                    )
                 },
                 dismissButton = {
                     if (!manifest.mandatory) {
-                        TextButton(onClick = onLater) {
-                            Text(text = "Later", style = StarBrookType.label)
-                        }
+                        PortalOutlineButton(
+                            text = "Later",
+                            onClick = onLater,
+                            fillWidth = false,
+                        )
                     }
                 },
                 properties = DialogProperties(
@@ -160,20 +161,21 @@ fun AppUpdateDialog(
                         style = StarBrookType.body,
                     )
                 },
+                // "Open settings" is the primary action here (gold);
+                // the fallback "Update" retry is the outline secondary.
                 confirmButton = {
-                    TextButton(
+                    PortalGoldButton(
+                        text = "Open settings",
                         onClick = onOpenSettings,
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = StarBrookColors.gold,
-                        ),
-                    ) {
-                        Text(text = "Open settings", style = StarBrookType.label)
-                    }
+                        fillWidth = false,
+                    )
                 },
                 dismissButton = {
-                    TextButton(onClick = onUpdate) {
-                        Text(text = "Update", style = StarBrookType.label)
-                    }
+                    PortalOutlineButton(
+                        text = "Update",
+                        onClick = onUpdate,
+                        fillWidth = false,
+                    )
                 },
             )
         }
@@ -190,19 +192,18 @@ fun AppUpdateDialog(
                     )
                 },
                 confirmButton = {
-                    TextButton(
+                    PortalGoldButton(
+                        text = "Retry",
                         onClick = onUpdate,
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = StarBrookColors.gold,
-                        ),
-                    ) {
-                        Text(text = "Retry", style = StarBrookType.label)
-                    }
+                        fillWidth = false,
+                    )
                 },
                 dismissButton = {
-                    TextButton(onClick = onHide) {
-                        Text(text = "Later", style = StarBrookType.label)
-                    }
+                    PortalOutlineButton(
+                        text = "Later",
+                        onClick = onHide,
+                        fillWidth = false,
+                    )
                 },
             )
         }

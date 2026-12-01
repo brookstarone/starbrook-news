@@ -16,6 +16,16 @@ object StarBrookShapes {
 
     /** Top corners of a card only — for a 16:9 image that sits flush above card text. */
     val cardTop = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+
+    /**
+     * Smaller card radius (14dp, the site's `--r-lg`) — the standard
+     * story card. Was a private shape in Cards.kt; promoted here so
+     * every card in the app uses the same radius.
+     */
+    val cardSmall = RoundedCornerShape(14.dp)
+
+    /** Card-image radius (10px): images sit inside the card padding. */
+    val cardImage = RoundedCornerShape(10.dp)
 }
 
 /** Material shapes wired from the StarBrook radii. */

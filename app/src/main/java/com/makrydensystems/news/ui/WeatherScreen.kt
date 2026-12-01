@@ -2,26 +2,30 @@ package com.makrydensystems.news.ui
 
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -38,9 +42,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -53,14 +66,22 @@ import com.makrydensystems.news.data.SettingsStore
 import com.makrydensystems.news.data.StarBrookApi
 import com.makrydensystems.news.data.WeatherRepository
 import com.makrydensystems.news.data.di.AppContainer
+import com.makrydensystems.news.data.model.DailyForecast
+import com.makrydensystems.news.data.model.HourlyPeriod
 import com.makrydensystems.news.data.model.RadarFrame
+import com.makrydensystems.news.data.model.WeatherAlert
 import com.makrydensystems.news.data.model.WeatherBundle
 import com.makrydensystems.news.ui.components.EmptyState
 import com.makrydensystems.news.ui.components.ErrorState
+import com.makrydensystems.news.ui.components.PortalGoldButton
+import com.makrydensystems.news.ui.components.PortalOutlineButton
 import com.makrydensystems.news.ui.components.SectionHeader
 import com.makrydensystems.news.ui.components.SkeletonList
+import com.makrydensystems.news.ui.components.StarBrookLiveGreen
+import com.makrydensystems.news.ui.theme.StarBrookBorders
 import com.makrydensystems.news.ui.theme.StarBrookColors
 import com.makrydensystems.news.ui.theme.StarBrookShapes
+import com.makrydensystems.news.ui.theme.StarBrookSpacing
 import com.makrydensystems.news.ui.theme.StarBrookType
 import java.text.SimpleDateFormat
 import java.time.LocalDate
@@ -384,9 +405,11 @@ private fun todayHighLow(bundle: WeatherBundle): String {
 /**
  * Expected-rain line from the NWS hourly precipitation chances (next
  * 12 hours). Honest about all three states: no data, no rain, rain.
+ * Callers pass the UPCOMING hours only — a past hour's chance must
+ * not set the "highest chance" for the hours ahead.
  */
-private fun expectedRainText(bundle: WeatherBundle): String {
-    val next = bundle.hourly.take(12)
+private fun expectedRainText(hours: List<HourlyPeriod>): String {
+    val next = hours.take(12)
     val chances = next.mapNotNull { it.precipitationChancePct }
     if (chances.isEmpty()) return "Rain outlook unavailable right now."
     val max = chances.max()
@@ -394,6 +417,56 @@ private fun expectedRainText(bundle: WeatherBundle): String {
     val peak = next.firstOrNull { it.precipitationChancePct == max }
     val whenText = peak?.let { " around ${formatHourLabel(it.startTime)}" } ?: ""
     return "Highest chance of rain: $max%$whenText."
+}
+
+/**
+ * Hours still to come (2026-12-01 UI upgrade): NWS hourly periods
+ * start at the fetch hour and the bundle caches up to 60 min, so a
+ * stale render can list an hour that already ended as "upcoming"
+ * (the 8 AM hour still showing at 9:10). A period counts while its
+ * hour has not ended (start + 1h > now). Unparsable start times are
+ * kept — a bad timestamp must never drop a real hour. Pure (no
+ * Android) so unit tests can cover it directly.
+ */
+internal fun upcomingHourly(
+    hours: List<HourlyPeriod>,
+    nowMillis: Long = System.currentTimeMillis(),
+): List<HourlyPeriod> =
+    hours.filter { hour ->
+        runCatching {
+            val start = OffsetDateTime.parse(hour.startTime)
+                .toInstant().toEpochMilli()
+            start + 60L * 60 * 1000 > nowMillis
+        }.getOrDefault(true)
+    }
+
+/**
+ * A day's high/low as fractions of the week's range, for the 7-day
+ * range bar: (start, end) in 0..1, or null when the day or the week
+ * has no usable range. Pure (no Android) so unit tests can cover it.
+ */
+internal fun rangeFractions(
+    lowF: Int?,
+    highF: Int?,
+    weekMinF: Int?,
+    weekMaxF: Int?,
+): Pair<Float, Float>? {
+    if (lowF == null || highF == null || weekMinF == null || weekMaxF == null) return null
+    val span = weekMaxF - weekMinF
+    if (span <= 0) return null
+    val start = ((lowF - weekMinF).toFloat() / span).coerceIn(0f, 1f)
+    val end = ((highF - weekMinF).toFloat() / span).coerceIn(0f, 1f)
+    if (end <= start) return null
+    return start to end
+}
+
+/** NWS alert "expires" ISO-8601 -> "Mon, Dec 1 · 6:00 PM", or null. */
+internal fun formatAlertTime(iso: String?): String? {
+    if (iso.isNullOrBlank()) return null
+    return runCatching {
+        OffsetDateTime.parse(iso)
+            .format(DateTimeFormatter.ofPattern("EEE, MMM d · h:mm a", Locale.US))
+    }.getOrNull()
 }
 
 /** One cell of the hero stats grid: small label over the value. */
@@ -413,6 +486,240 @@ private fun StatCell(label: String, value: String, modifier: Modifier = Modifier
             style = StarBrookType.body,
             color = StarBrookColors.textPrimary,
         )
+    }
+}
+
+/** One hour of the hourly strip: hour, temp, rain chance, condition. */
+@Composable
+private fun HourCell(hour: HourlyPeriod, isNow: Boolean, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.width(76.dp),
+        shape = StarBrookShapes.card,
+        color = StarBrookColors.surface,
+        border = BorderStroke(
+            StarBrookBorders.gold,
+            if (isNow) StarBrookColors.gold else StarBrookColors.border,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = if (isNow) "Now" else formatHourLabel(hour.startTime),
+                style = StarBrookType.label,
+                color = if (isNow) StarBrookColors.gold else StarBrookColors.textPrimary,
+                maxLines = 1,
+            )
+            Text(
+                text = "${hour.temperatureF}°",
+                style = StarBrookType.title,
+                color = StarBrookColors.textPrimary,
+                maxLines = 1,
+            )
+            Text(
+                text = hour.precipitationChancePct?.let { "$it% rain" } ?: "—",
+                style = StarBrookType.caption,
+                color = StarBrookColors.textSecondary,
+                maxLines = 1,
+            )
+            Text(
+                text = hour.shortForecast,
+                style = StarBrookType.caption,
+                color = StarBrookColors.textSecondary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** The day's temperature shape: a gold line over the hourly temps. */
+@Composable
+private fun HourlyTrendLine(temps: List<Int>, modifier: Modifier = Modifier) {
+    if (temps.size < 2) return
+    val gold = StarBrookColors.gold
+    val min = temps.min()
+    val max = temps.max()
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .padding(top = 8.dp),
+    ) {
+        val span = (max - min).coerceAtLeast(1)
+        fun x(i: Int) = size.width * i / (temps.size - 1).toFloat()
+        fun y(t: Int) = size.height * 0.85f - (size.height * 0.7f) * (t - min) / span
+        val path = Path().apply {
+            temps.forEachIndexed { i, t ->
+                if (i == 0) moveTo(x(i), y(t)) else lineTo(x(i), y(t))
+            }
+        }
+        drawPath(path, gold, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+        temps.forEachIndexed { i, t ->
+            drawCircle(
+                gold,
+                radius = if (i == 0) 5.dp.toPx() else 3.dp.toPx(),
+                center = Offset(x(i), y(t)),
+            )
+        }
+    }
+}
+
+/** One day of the 7-day forecast: day, rain chance, high/low, range bar. */
+@Composable
+private fun DayRow(
+    day: DailyForecast,
+    weekMinF: Int?,
+    weekMaxF: Int?,
+    modifier: Modifier = Modifier,
+) {
+    val fractions = rangeFractions(day.lowF, day.highF, weekMinF, weekMaxF)
+    val gold = StarBrookColors.gold
+    val track = StarBrookColors.surfaceVariant
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!day.iconUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = day.iconUrl,
+                    contentDescription = null,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+            Text(
+                text = formatDayLabel(day.date),
+                style = StarBrookType.bodySmall,
+                color = StarBrookColors.textPrimary,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(
+                text = day.precipitationChancePct?.let { "$it% rain" } ?: "—",
+                style = StarBrookType.caption,
+                color = StarBrookColors.textSecondary,
+                maxLines = 1,
+            )
+            Text(
+                text = buildString {
+                    day.highF?.let { append("$it° / ") }
+                    day.lowF?.let { append("$it°") }
+                }.ifEmpty { "—" },
+                style = StarBrookType.bodySmall,
+                color = StarBrookColors.textPrimary,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+            )
+        }
+        if (day.shortForecast.isNotBlank()) {
+            Text(
+                text = day.shortForecast,
+                style = StarBrookType.caption,
+                color = StarBrookColors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Canvas(modifier = Modifier.fillMaxWidth().height(6.dp)) {
+            val radius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+            drawRoundRect(track, cornerRadius = radius)
+            if (fractions != null) {
+                val (start, end) = fractions
+                drawRoundRect(
+                    gold,
+                    topLeft = Offset(size.width * start, 0f),
+                    size = Size(size.width * (end - start), size.height),
+                    cornerRadius = radius,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * One weather alert, expandable: severity colour + event + headline
+ * always; tap for the full description and the expiry time. Areas
+ * are NOT shown — the alert model carries no areas field (NWS
+ * areaDesc is not stored), so nothing is invented here.
+ */
+@Composable
+private fun AlertCard(alert: WeatherAlert, modifier: Modifier = Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    val severe = alert.severity.equals("Severe", ignoreCase = true) ||
+        alert.severity.equals("Extreme", ignoreCase = true)
+    val watch = alert.event.contains("Watch", ignoreCase = true)
+    val background = when {
+        severe -> StarBrookColors.liveRed
+        watch -> StarBrookColors.gold
+        else -> StarBrookColors.accentPurple
+    }
+    val foreground = if (watch) StarBrookColors.onGold else StarBrookColors.textPrimary
+    Surface(
+        color = background,
+        shape = StarBrookShapes.card,
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { expanded = !expanded },
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = alert.event.ifBlank { "Weather alert" },
+                    style = StarBrookType.label,
+                    color = foreground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Text(
+                    text = alert.severity,
+                    style = StarBrookType.caption,
+                    color = foreground,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                text = alert.headline,
+                style = StarBrookType.bodySmall,
+                color = foreground,
+            )
+            if (expanded) {
+                if (alert.description.isNotBlank()) {
+                    Text(
+                        text = alert.description,
+                        style = StarBrookType.bodySmall,
+                        color = foreground,
+                    )
+                }
+                formatAlertTime(alert.expires)?.let {
+                    Text(
+                        text = "Expires $it",
+                        style = StarBrookType.caption,
+                        color = foreground,
+                    )
+                }
+            } else {
+                Text(
+                    text = "Tap for details",
+                    style = StarBrookType.caption,
+                    color = foreground,
+                )
+            }
+        }
     }
 }
 /** OpenStreetMap base-map tile — the map the RainViewer radar sits on. */
@@ -469,8 +776,8 @@ fun WeatherScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = StarBrookSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.section),
     ) {
         when (val s = state) {
             is WeatherState.NeedZip -> {
@@ -503,7 +810,11 @@ fun WeatherScreen(
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Button(
+                // One button system (2026-12-01): the same gold primary
+                // as every other "Save ZIP" in the app. Same onClick,
+                // same validation.
+                PortalGoldButton(
+                    text = "Save ZIP",
                     onClick = {
                         if (zipInput.length == 5) {
                             zipError = null
@@ -512,17 +823,7 @@ fun WeatherScreen(
                             zipError = "That doesn't look like a ZIP code — 5 digits."
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = StarBrookColors.gold,
-                        contentColor = StarBrookColors.onGold,
-                    ),
-                    shape = StarBrookShapes.chip,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text(text = "Save ZIP", style = StarBrookType.label)
-                }
+                )
             }
             is WeatherState.Loading -> SkeletonList(count = 4)
             is WeatherState.Error -> ErrorState(
@@ -533,6 +834,11 @@ fun WeatherScreen(
             is WeatherState.Ready -> {
                 val bundle = s.bundle
                 val current = bundle.current
+                // Upcoming hours only (2026-12-01 UI upgrade): the
+                // hourly strip, the trend line and the rain outlook all
+                // read this list, so a cached hour that already ended
+                // never shows as upcoming.
+                val upcomingHours = upcomingHourly(bundle.hourly)
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -545,18 +851,15 @@ fun WeatherScreen(
                         color = StarBrookColors.textPrimary,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    OutlinedButton(
+                    // One button system (2026-12-01): the same gold-outline
+                    // secondary, content-sized beside the title (the old
+                    // OutlinedButton was transparent-container; the system
+                    // secondary fills with surface). Same onClick.
+                    PortalOutlineButton(
+                        text = "Change ZIP",
                         onClick = { vm.clearZip() },
-                        shape = StarBrookShapes.chip,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = StarBrookColors.gold,
-                        ),
-                        border = BorderStroke(1.dp, StarBrookColors.gold),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(text = "Change ZIP", style = StarBrookType.label, maxLines = 1)
-                    }
+                        fillWidth = false,
+                    )
                 }
                 // R-21: this forecast is the last good one — the refresh
                 // failed, so say so instead of passing it off as fresh.
@@ -567,11 +870,14 @@ fun WeatherScreen(
                         color = StarBrookColors.textSecondary,
                     )
                 }
-                // Current conditions hero card (mirrors the web weather
-                // card: big temp + condition, then a stats grid). NWS
-                // hourly periods carry no feels-like value, so the grid
-                // shows only stats NWS actually provides — never a
-                // placeholder number. "—" means NWS omitted the value.
+                // Current conditions hero card (2026-12-01 UI upgrade:
+                // the temp is the card — 56sp — with the NWS condition
+                // icon beside it and the day's high/low under the
+                // condition). NWS hourly periods carry no feels-like
+                // value, so the grid shows only stats NWS actually
+                // provides — never a placeholder number. "—" means NWS
+                // omitted the value. Feels-like renders only if NWS
+                // ever provides it (the model carries the field).
                 Surface(
                     color = StarBrookColors.surface,
                     shape = StarBrookShapes.card,
@@ -585,12 +891,22 @@ fun WeatherScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            if (!current.iconUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = current.iconUrl,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(52.dp),
+                                )
+                            }
                             Text(
                                 text = "${current.temperatureF}°",
-                                style = StarBrookType.display,
+                                style = StarBrookType.heroTemp,
                                 color = StarBrookColors.textPrimary,
                             )
-                            Column {
+                            Column(
+                                modifier = Modifier.weight(1f, fill = false),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
                                 Text(
                                     text = current.condition,
                                     style = StarBrookType.title,
@@ -598,6 +914,18 @@ fun WeatherScreen(
                                 )
                                 Text(
                                     text = s.placeName,
+                                    style = StarBrookType.bodySmall,
+                                    color = StarBrookColors.textSecondary,
+                                )
+                                current.feelsLikeF?.let {
+                                    Text(
+                                        text = "Feels like $it°",
+                                        style = StarBrookType.bodySmall,
+                                        color = StarBrookColors.textSecondary,
+                                    )
+                                }
+                                Text(
+                                    text = "High / Low  ${todayHighLow(bundle)}",
                                     style = StarBrookType.bodySmall,
                                     color = StarBrookColors.textSecondary,
                                 )
@@ -634,41 +962,36 @@ fun WeatherScreen(
                 // Expected rain — NWS precipitation chances, next 12 hours.
                 SectionHeader(title = "Expected rain")
                 Text(
-                    text = expectedRainText(bundle),
+                    text = expectedRainText(upcomingHours),
                     style = StarBrookType.bodySmall,
                     color = StarBrookColors.textSecondary,
                 )
                 // Alerts — a failed alerts fetch must not kill the screen,
-                // and no alerts is a real state, not a blank gap.
+                // and no alerts is a real state, not a blank gap. Each
+                // alert expands to its full text + expiry; the all-clear
+                // is one restrained green dot, never a green banner.
                 SectionHeader(title = "Alerts")
                 if (bundle.alerts.isNotEmpty()) {
                     for (alert in bundle.alerts) {
-                        val severe = alert.severity.equals("Severe", ignoreCase = true) ||
-                            alert.severity.equals("Extreme", ignoreCase = true)
-                        val watch = alert.event.contains("Watch", ignoreCase = true)
-                        Surface(
-                            color = when {
-                                severe -> StarBrookColors.liveRed
-                                watch -> StarBrookColors.gold
-                                else -> StarBrookColors.accentPurple
-                            },
-                            shape = StarBrookShapes.card,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = alert.headline,
-                                style = StarBrookType.bodySmall,
-                                color = if (watch) StarBrookColors.onGold else StarBrookColors.textPrimary,
-                                modifier = Modifier.padding(12.dp),
-                            )
-                        }
+                        AlertCard(alert = alert)
                     }
                 } else if (bundle.alertsAvailable) {
-                    Text(
-                        text = "No active weather alerts.",
-                        style = StarBrookType.bodySmall,
-                        color = StarBrookColors.textSecondary,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(StarBrookLiveGreen),
+                        )
+                        Text(
+                            text = "No active weather alerts.",
+                            style = StarBrookType.bodySmall,
+                            color = StarBrookColors.textSecondary,
+                        )
+                    }
                 } else {
                     Text(
                         text = "Couldn't check for weather alerts right now — the forecast above is still live.",
@@ -699,22 +1022,19 @@ fun WeatherScreen(
                                 color = StarBrookColors.textPrimary,
                                 modifier = Modifier.weight(1f),
                             )
-                            Button(
+                            // One button system (2026-12-01): the same gold
+                            // primary, content-sized in the row. Same onClick,
+                            // same "▶ Watch" label.
+                            PortalGoldButton(
+                                text = "▶ Watch",
                                 onClick = {
                                     onPlayVideo(
                                         videoUrl,
                                         "StarBrook Weather Midday — ${s.zip}",
                                     )
                                 },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = StarBrookColors.gold,
-                                    contentColor = StarBrookColors.onGold,
-                                ),
-                                shape = StarBrookShapes.chip,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text(text = "▶ Watch", style = StarBrookType.label)
-                            }
+                                fillWidth = false,
+                            )
                         }
                     }
                 } else {
@@ -745,55 +1065,37 @@ fun WeatherScreen(
                         }
                     }
                 }
-                // Hourly (next 12). The right text takes the remaining
-                // width and wraps inside it, so it can never run into
-                // the hour label — the 12.dp gap always holds.
+                // Hourly (next 12, upcoming only): a horizontal strip —
+                // the current hour leads, highlighted gold, with its
+                // rain chance on the cell — and a trend line under it
+                // so the day's shape reads at a glance. Past hours
+                // never show as upcoming (upcomingHours above).
                 SectionHeader(title = "Hourly")
-                for (hour in bundle.hourly.take(12)) {
-                    Row(
+                val hours = upcomingHours.take(12)
+                if (hours.isEmpty()) {
+                    Text(
+                        text = "Hourly forecast unavailable right now.",
+                        style = StarBrookType.bodySmall,
+                        color = StarBrookColors.textSecondary,
+                    )
+                } else {
+                    LazyRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = formatHourLabel(hour.startTime),
-                            style = StarBrookType.bodySmall,
-                            color = StarBrookColors.textPrimary,
-                        )
-                        Text(
-                            text = "${hour.temperatureF}° · ${hour.shortForecast}",
-                            style = StarBrookType.bodySmall,
-                            color = StarBrookColors.textSecondary,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.weight(1f),
-                        )
+                        itemsIndexed(hours) { index, hour ->
+                            HourCell(hour = hour, isNow = index == 0)
+                        }
                     }
+                    HourlyTrendLine(temps = hours.map { it.temperatureF })
                 }
-                // Daily.
+                // Daily — day, rain chance, high/low, and a range bar
+                // showing where the day sits in the week's spread.
                 SectionHeader(title = "7-day forecast")
+                val weekMin = bundle.daily.mapNotNull { it.lowF }.minOrNull()
+                val weekMax = bundle.daily.mapNotNull { it.highF }.maxOrNull()
                 for (day in bundle.daily) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = formatDayLabel(day.date),
-                            style = StarBrookType.bodySmall,
-                            color = StarBrookColors.textPrimary,
-                        )
-                        Text(
-                            text = buildString {
-                                day.highF?.let { append("$it° / ") }
-                                day.lowF?.let { append("$it°") }
-                                append(" · ${day.shortForecast}")
-                            },
-                            style = StarBrookType.bodySmall,
-                            color = StarBrookColors.textSecondary,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                    DayRow(day = day, weekMinF = weekMin, weekMaxF = weekMax)
                 }
                 // Radar — native tiles, play/pause loop.
                 SectionHeader(title = "Radar")
@@ -860,20 +1162,23 @@ private fun RadarView(
     // Zoom 7 is the closest RainViewer serves: zoom 8+ returns its
     // "Zoom Level Not Supported" placeholder tile instead of radar
     // (verified live 2026-11-19). Zoom 6 was continental scale, so even
-    // real rain rendered as a speck.
-    val zoom = 7
+    // real rain rendered as a speck — it is still the "zoom out" step,
+    // for seeing the wider picture, and the toggle below switches
+    // between the two. No pan: dragging would need a tile-offset
+    // layer the 3x3 grid does not have, and a wrong pan would move
+    // the marker off the real location.
+    var zoom by remember { mutableStateOf(7) }
     val context = LocalContext.current
     val (cx, cy) = tileXY(lat, lon, zoom)
     // Defensive clamp at the use site: the index is only ever clamped on
     // a size change, so a shrink between ticks can never index out of range.
     val frame = loopFrames[frameIndex.coerceIn(loopFrames.indices)]
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .background(StarBrookColors.surface),
-            contentAlignment = Alignment.Center,
         ) {
             Column {
                 for (dy in -1..1) {
@@ -913,6 +1218,41 @@ private fun RadarView(
                     }
                 }
             }
+            // Location marker: the exact spot, not the grid centre —
+            // the marker sits at the location's fractional position
+            // inside its tile (a tile is ~250km wide at zoom 7, so
+            // "centre of the grid" would be kilometres off). Gold ring
+            // + gold dot, on top of the tiles.
+            val n = 1 shl zoom
+            val xFloat = (lon + 180.0) / 360.0 * n
+            val latRad = Math.toRadians(lat)
+            val yFloat = (1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0 * n
+            val fracX = ((xFloat - cx + 1.0) / 3.0).toFloat()
+            val fracY = ((yFloat - cy + 1.0) / 3.0).toFloat()
+            Box(
+                modifier = Modifier
+                    .offset {
+                        val half = (28.dp.toPx() / 2).toInt()
+                        IntOffset(
+                            (fracX * constraints.maxWidth).toInt() - half,
+                            (fracY * constraints.maxHeight).toInt() - half,
+                        )
+                    }
+                    .size(28.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .border(2.dp, StarBrookColors.gold, CircleShape),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(StarBrookColors.gold),
+                )
+            }
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -924,20 +1264,20 @@ private fun RadarView(
                 style = StarBrookType.caption,
                 color = StarBrookColors.textSecondary,
             )
-            OutlinedButton(
+            // One button system (2026-12-01): the same gold-outline
+            // secondary, content-sized (the old OutlinedButton was
+            // transparent-container; the system secondary fills with
+            // surface). Same onClick, same label.
+            PortalOutlineButton(
+                text = if (zoom == 7) "Zoom out" else "Zoom in",
+                onClick = { zoom = if (zoom == 7) 6 else 7 },
+                fillWidth = false,
+            )
+            PortalOutlineButton(
+                text = if (playing) "❚❚ Pause" else "▶ Play loop",
                 onClick = { playing = !playing },
-                shape = StarBrookShapes.chip,
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = StarBrookColors.gold,
-                ),
-                border = BorderStroke(1.dp, StarBrookColors.gold),
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(
-                    text = if (playing) "❚❚ Pause" else "▶ Play loop",
-                    style = StarBrookType.label,
-                )
-            }
+                fillWidth = false,
+            )
         }
         Text(
             text = "Map © OpenStreetMap contributors · Radar: RainViewer",
