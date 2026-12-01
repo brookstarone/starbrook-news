@@ -107,7 +107,7 @@ data class BreakingOutlet(
 // ---------------------------------------------------------------------------
 @Serializable
 @Entity(tableName = "breaking")
-data class Breaking(
+data class Breaking @Ignore constructor(
     @SerialName("t") val title: String,
     @SerialName("s") val source: String,
     @SerialName("a") val age: String? = null, // display string, e.g. "25 min ago"
@@ -140,7 +140,26 @@ data class Breaking(
     @SerialName("outlets")
     @Ignore
     val outlets: List<BreakingOutlet> = emptyList(),
-)
+) {
+    // Room constructor (2026-12-01, Build 37 CI attempt #2): Room's
+    // kapt check rejects the primary constructor — its `outlets`
+    // parameter has no matching column, and @Ignore on a constructor
+    // property does not exclude the parameter from kapt's check. This
+    // secondary constructor covers exactly the stored columns, so
+    // Room uses it; kotlinx.serialization keeps using the primary
+    // constructor above, and no migration is needed. A Room row's
+    // outlets is always empty — the live reader path uses
+    // refreshBreaking()'s decoded return value, not the cached row.
+    constructor(
+        title: String,
+        source: String,
+        age: String?,
+        outletCount: Int,
+        url: String,
+        detectedAtMs: Long,
+        excerpt: String?,
+    ) : this(title, source, age, outletCount, url, detectedAtMs, excerpt, emptyList())
+}
 
 // ---------------------------------------------------------------------------
 // LiveItem — latest.json: {"stories":[{"t","s","a","u","published","label"}]}
