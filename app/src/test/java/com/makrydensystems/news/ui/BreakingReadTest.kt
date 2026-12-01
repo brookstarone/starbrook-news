@@ -101,7 +101,7 @@ class BreakingReadTest {
                 "https://makrydensystems.com/news/read?u=https://example.com/other",
                 "Something else entirely",
                 "https://example.com/other",
-                "https://example.com/other",
+                videoUrl,
             ),
         )
     }
