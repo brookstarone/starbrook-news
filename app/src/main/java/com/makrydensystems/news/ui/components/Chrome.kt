@@ -2,17 +2,19 @@ package com.makrydensystems.news.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +25,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -251,9 +258,23 @@ private val destinations = listOf(
 
 /**
  * Bottom navigation — News / Weather / Saved / Settings, the four
- * tabs of the app. Gold marks the current tab; the indicator is a
- * quiet surface pill, never a loud block. Tapping a tab is the only
- * way between top-level screens; every tab always works.
+ * tabs of the app, in FIVE equal slots: the middle slot is empty and
+ * belongs to the raised gold Portal star floating above the bar
+ * (MainActivity), so the star can never cover a tab icon or label and
+ * the two tabs either side of it sit at exactly the same distance
+ * from centre. That is the whole alignment rule: symmetric slots,
+ * not four tabs squeezed around an overlay.
+ *
+ * Selected state is unmistakable: gold icon + gold label on a quiet
+ * goldsoft pill behind the icon. Unselected tabs are dim, no pill.
+ * The bar is 80dp tall plus the system navigation-bar inset, so
+ * content never sits under the gesture bar or the raised star.
+ *
+ * Transitions stay instant (no cross-fade): navigation-compose's
+ * default ~700ms fade let the outgoing screen show through on every
+ * tab switch (the Build 33 ghost) — MainActivity sets
+ * Enter/ExitTransition.None for the same reason. The tab change
+ * itself is the feedback: the gold pill moves, no blend frame.
  */
 @Composable
 fun StarBrookBottomNav(
@@ -261,32 +282,69 @@ fun StarBrookBottomNav(
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    NavigationBar(
+    Surface(
         modifier = modifier,
-        containerColor = StarBrookColors.surface,
+        color = StarBrookColors.surface,
     ) {
-        for (destination in destinations) {
-            val selected = currentRoute == destination.route
-            NavigationBarItem(
-                selected = selected,
-                onClick = { onNavigate(destination.route) },
-                icon = { StarBrookNavIcon(destination.route, selected) },
-                label = {
-                    Text(
-                        text = destination.label,
-                        style = StarBrookType.caption,
-                        color = if (selected) StarBrookColors.gold else StarBrookColors.textSecondary,
-                        maxLines = 1,
-                    )
-                },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = StarBrookColors.gold,
-                    unselectedIconColor = StarBrookColors.textSecondary,
-                    selectedTextColor = StarBrookColors.gold,
-                    unselectedTextColor = StarBrookColors.textSecondary,
-                    indicatorColor = StarBrookColors.surfaceVariant,
-                ),
-            )
+        Column {
+            HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(80.dp)
+                    .navigationBarsPadding(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for ((_, destination) in listOf(
+                    destinations[0],
+                    destinations[1],
+                    null,
+                    destinations[2],
+                    destinations[3],
+                ).withIndex()) {
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (destination != null) {
+                            val selected = currentRoute == destination.route
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onNavigate(destination.route) }
+                                    .semantics(mergeDescendants = true) {
+                                        this.contentDescription = destination.label
+                                        this.role = Role.Tab
+                                        this.selected = selected
+                                    }
+                                    .padding(vertical = 8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(
+                                            color = if (selected) StarBrookColors.goldsoft
+                                            else androidx.compose.ui.graphics.Color.Transparent,
+                                            shape = StarBrookShapes.chip,
+                                        )
+                                        .padding(horizontal = 16.dp, vertical = 5.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    StarBrookNavIcon(destination.route, selected)
+                                }
+                                Text(
+                                    text = destination.label,
+                                    style = StarBrookType.caption,
+                                    color = if (selected) StarBrookColors.gold
+                                    else StarBrookColors.textSecondary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

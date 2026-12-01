@@ -103,7 +103,8 @@ class StoryBodyTest {
         // The defect, in numbers: the reader showed 194 chars ending
         // "…"; the stored body is the full text.
         val body = "A cold front moves through Oklahoma tonight, bringing strong north winds this evening and overnight. " +
-            "Another relatively warm day is expected today ahead of the front."
+            "Another relatively warm day is expected today ahead of the front. " +
+        "The strongest winds are expected in western Oklahoma, the National Weather Service in Norman said in its forecast."
         val paragraphs = storedBodyParagraphs(storyWithBody(body))
         assertTrue(paragraphs!!.joinToString(" ").length > windExcerpt.length)
         assertTrue(!paragraphs.joinToString(" ").endsWith("…"))

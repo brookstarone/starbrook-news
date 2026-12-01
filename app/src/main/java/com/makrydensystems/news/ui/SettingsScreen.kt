@@ -6,7 +6,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,6 +46,7 @@ import com.makrydensystems.news.data.SettingsStore
 import com.makrydensystems.news.data.di.AppContainer
 import com.makrydensystems.news.data.di.PushModule
 import com.makrydensystems.news.data.update.ManualCheckResult
+import com.makrydensystems.news.ui.components.PortalOutlineButton
 import com.makrydensystems.news.ui.components.SectionHeader
 import com.makrydensystems.news.ui.theme.StarBrookColors
 import com.makrydensystems.news.ui.theme.StarBrookShapes
@@ -320,26 +320,28 @@ fun SettingsScreen(
             ),
             modifier = Modifier.fillMaxWidth(),
         )
-        Text(
+        // One button system (2026-12-01): "Save ZIP" is an action, not
+        // navigation — a real gold-outline button, the same treatment as
+        // the Portal Hub's "Save ZIP". Same onClick, same validation.
+        // Always enabled (like the Hub's): tapping with a short ZIP
+        // still shows the error below the field. The old grey-when-
+        // invalid color cue is gone with the text link.
+        PortalOutlineButton(
             text = "Save ZIP",
-            style = StarBrookType.label,
-            color = if (zipInput.length == 5) StarBrookColors.gold else StarBrookColors.textSecondary,
-            modifier = Modifier
-                .padding(vertical = 4.dp)
-                .clickable {
-                    if (zipInput.length == 5) {
-                        zipError = null
-                        // Same sequencing as the notify toggles: the
-                        // DataStore write must complete before the
-                        // re-register reads the ZIP back.
-                        scope.launch {
-                            vm.setZip(zipInput)
-                            refreshPushRegistration()
-                        }
-                    } else {
-                        zipError = "That doesn't look like a ZIP code — 5 digits."
+            onClick = {
+                if (zipInput.length == 5) {
+                    zipError = null
+                    // Same sequencing as the notify toggles: the
+                    // DataStore write must complete before the
+                    // re-register reads the ZIP back.
+                    scope.launch {
+                        vm.setZip(zipInput)
+                        refreshPushRegistration()
                     }
-                },
+                } else {
+                    zipError = "That doesn't look like a ZIP code — 5 digits."
+                }
+            },
         )
         Spacer(modifier = Modifier.height(12.dp))
         SectionHeader(title = "Notifications")

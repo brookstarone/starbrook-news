@@ -40,6 +40,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.makrydensystems.news.ui.components.PortalOutlineButton
 import com.makrydensystems.news.ui.theme.StarBrookColors
 import com.makrydensystems.news.ui.theme.StarBrookType
 
@@ -220,17 +221,18 @@ fun VideoScreen(
                     style = StarBrookType.bodySmall,
                     color = StarBrookColors.liveRed,
                 )
-                Text(
-                    text = "Tap to retry",
-                    style = StarBrookType.label,
-                    color = StarBrookColors.gold,
-                    modifier = Modifier
-                        .padding(vertical = 8.dp)
-                        .clickable {
-                            playerError = null
-                            playerState = Player.STATE_IDLE
-                            retryToken++
-                        },
+                Spacer(modifier = Modifier.height(12.dp))
+                // One button system (2026-12-01): retry is an action, not
+                // a text link — a real gold-outline button, labelled
+                // "Try again" like every other retry in the app (the old
+                // label was "Tap to retry"). Same onClick.
+                PortalOutlineButton(
+                    text = "Try again",
+                    onClick = {
+                        playerError = null
+                        playerState = Player.STATE_IDLE
+                        retryToken++
+                    },
                 )
             }
             Spacer(modifier = Modifier.height(24.dp))

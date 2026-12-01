@@ -86,6 +86,25 @@ fun BreakingDot(
 }
 
 /**
+ * The red live dot — the Live now timeline's marker (2026-12-01 UI
+ * upgrade): live red, 1.4s pulse like the breaking dot, on a dark
+ * surface where red reads. Green stays the masthead / Live now
+ * legacy dot; the timeline is red because it marks live updates.
+ */
+@Composable
+fun RedLiveDot(
+    modifier: Modifier = Modifier,
+    size: Dp = 8.dp,
+) {
+    PulsingDot(
+        color = Color(0xFFB91C1C),
+        durationMillis = 1400,
+        size = size,
+        modifier = modifier,
+    )
+}
+
+/**
  * One pulsing dot, web-style: a ring blooms out from the solid core
  * and fades (the web's `box-shadow: 0 0 0 0 rgba(..., .55)` growing
  * to 7px and fading to transparent), then restarts. The ring is a

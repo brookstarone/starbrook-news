@@ -93,4 +93,16 @@ object StarBrookType {
         lineHeight = 16.sp,
         letterSpacing = 0.5.sp,
     )
+
+    /**
+     * Weather hero temperature (56sp): the current-conditions card
+     * leads with one big number. Display / headline stay the text
+     * styles for everything else.
+     */
+    val heroTemp = TextStyle(
+        fontFamily = LiberationSansBold,
+        fontWeight = FontWeight.Bold,
+        fontSize = 56.sp,
+        lineHeight = 60.sp,
+    )
 }

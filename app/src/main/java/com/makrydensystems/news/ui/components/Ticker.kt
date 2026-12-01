@@ -63,6 +63,11 @@ private val TickerRed = Color(0xFFEF4444)
  * reads "Breaking News" when the current item's label is "breaking",
  * otherwise "Live Updates".
  *
+ * Pause is hoistable (2026-12-01 UI upgrade): Home passes [paused] /
+ * [onPausedChange] so the same pause stops the ticker AND the Live
+ * now auto-refresh — one switch for the whole live block. When both
+ * are null the ticker owns its own pause state, as before.
+ *
  * Layout follows the Mix: label row (dot + label + 48dp controls) on
  * top, the headline (14sp bold, 2 lines) below, on a deep band with
  * a 1px line border at the bottom.
@@ -72,18 +77,24 @@ fun LiveTicker(
     items: List<LiveItem>,
     onItemClick: (LiveItem) -> Unit,
     modifier: Modifier = Modifier,
+    paused: Boolean? = null,
+    onPausedChange: ((Boolean) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
     var index by remember { mutableStateOf(0) }
-    var paused by remember { mutableStateOf(false) }
+    var internalPaused by remember { mutableStateOf(false) }
+    val isPaused = paused ?: internalPaused
+    fun setPaused(value: Boolean) {
+        if (onPausedChange != null) onPausedChange(value) else internalPaused = value
+    }
     val currentIndex = index % items.size
     val current = items[currentIndex]
 
     // Auto-advance (web tickerArm: 8s). Restarts after every manual
     // step and every new list, and stops while paused or when there
     // is only one item to show.
-    LaunchedEffect(items, currentIndex, paused) {
-        if (!paused && items.size > 1) {
+    LaunchedEffect(items, currentIndex, isPaused) {
+        if (!isPaused && items.size > 1) {
             delay(8_000)
             index = (index + 1) % items.size
         }
@@ -132,11 +143,11 @@ fun LiveTicker(
                     ChevronGlyph(pointLeft = true)
                 }
                 TickerControlButton(
-                    onClick = { paused = !paused },
-                    contentDescription = if (paused) "Resume live updates"
+                    onClick = { setPaused(!isPaused) },
+                    contentDescription = if (isPaused) "Resume live updates"
                     else "Pause live updates",
                 ) {
-                    if (paused) PlayGlyph() else PauseGlyph()
+                    if (isPaused) PlayGlyph() else PauseGlyph()
                 }
                 TickerControlButton(
                     onClick = { index = (index + 1) % items.size },

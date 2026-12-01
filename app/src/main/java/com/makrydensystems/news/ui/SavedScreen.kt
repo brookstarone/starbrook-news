@@ -1,20 +1,16 @@
 package com.makrydensystems.news.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -34,8 +30,8 @@ import com.makrydensystems.news.data.di.AppContainer
 import com.makrydensystems.news.data.model.Story
 import com.makrydensystems.news.ui.components.EmptyState
 import com.makrydensystems.news.ui.components.NewsCard
+import com.makrydensystems.news.ui.components.PortalOutlineButton
 import com.makrydensystems.news.ui.theme.StarBrookColors
-import com.makrydensystems.news.ui.theme.StarBrookShapes
 import com.makrydensystems.news.ui.theme.StarBrookType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -161,19 +157,14 @@ fun SavedScreen(
                 items(saved, key = { it.link }) { story ->
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         NewsCard(story = story, onClick = { onStoryClick(story) }, outletCount = story.outletCount)
-                        OutlinedButton(
+                        // One button system (2026-12-01): the same gold-outline
+                        // secondary, full width (the old OutlinedButton was
+                        // transparent-container; the system secondary fills
+                        // with surface). Same label, same onClick.
+                        PortalOutlineButton(
+                            text = "Remove from Shelf",
                             onClick = { vm.unsave(story.link) },
-                            shape = StarBrookShapes.chip,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = StarBrookColors.gold,
-                            ),
-                            border = BorderStroke(1.dp, StarBrookColors.gold),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                        ) {
-                            Text(text = "Remove from Shelf", style = StarBrookType.label)
-                        }
+                        )
                     }
                 }
             }

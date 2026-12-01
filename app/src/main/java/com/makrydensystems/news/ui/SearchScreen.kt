@@ -1,7 +1,7 @@
 package com.makrydensystems.news.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,19 +9,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -42,6 +38,7 @@ import com.makrydensystems.news.data.di.AppContainer
 import com.makrydensystems.news.data.model.Story
 import com.makrydensystems.news.ui.components.EmptyState
 import com.makrydensystems.news.ui.components.NewsCard
+import com.makrydensystems.news.ui.components.PortalOutlineButton
 import com.makrydensystems.news.ui.theme.StarBrookColors
 import com.makrydensystems.news.ui.theme.StarBrookShapes
 import com.makrydensystems.news.ui.theme.StarBrookType
@@ -223,19 +220,18 @@ fun SearchScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                OutlinedButton(
-                    onClick = onBack,
-                    shape = StarBrookShapes.chip,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = StarBrookColors.gold,
-                    ),
-                    border = BorderStroke(1.dp, StarBrookColors.gold),
+                // Navigation only (2026-12-01): "‹ Back" is a gold text
+                // link here, exactly like the reader and the video
+                // screen — the old outlined button was the odd one out.
+                // Same onClick.
+                Text(
+                    text = "‹ Back",
+                    style = StarBrookType.label,
+                    color = StarBrookColors.gold,
                     modifier = Modifier
-                        .padding(top = 12.dp)
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text(text = "‹ Back", style = StarBrookType.label)
-                }
+                        .padding(vertical = 12.dp)
+                        .clickable(onClick = onBack),
+                )
             }
             item {
                 Row(
@@ -259,15 +255,15 @@ fun SearchScreen(
                         modifier = Modifier.weight(1f),
                     )
                     if (query.isNotBlank()) {
-                        TextButton(
+                        // One button system (2026-12-01): clearing the
+                        // field is an action, not navigation — a real
+                        // gold-outline button, content-sized beside the
+                        // field. Same onClick, same label.
+                        PortalOutlineButton(
+                            text = "Clear",
                             onClick = { vm.query.value = "" },
-                            colors = ButtonDefaults.textButtonColors(
-                                contentColor = StarBrookColors.gold,
-                            ),
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(text = "Clear", style = StarBrookType.label)
-                        }
+                            fillWidth = false,
+                        )
                     }
                 }
             }

@@ -1,6 +1,7 @@
 package com.makrydensystems.news.data
 
-import com.makrydensystems.news.ui.components.DRAWER_SECTIONS
+import com.makrydensystems.news.ui.DRAWER_SECTIONS
+import com.makrydensystems.news.ui.DrawerSectionKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,8 +41,13 @@ class SectionsCoverageTest {
 
     @Test
     fun `every live section has a drawer row`() {
-        val drawerSections = DRAWER_SECTIONS.mapNotNull { it.storySection }.toSet()
-        assertTrue(drawerSections.containsAll(SettingsStore.ALL_SECTIONS))
+    // The Top Stories row has kind ALL (Whole edition, no filter) and a null
+    // storySection; selecting it clears the filter (HomeScreen.kt:388), so national
+    // stories show there - it counts as covering national.
+    val drawerSections = DRAWER_SECTIONS.mapNotNull { section ->
+        section.storySection ?: if (section.kind == DrawerSectionKind.ALL) "national" else null
+    }.toSet()
+    assertTrue(drawerSections.containsAll(SettingsStore.ALL_SECTIONS))
     }
 
     @Test

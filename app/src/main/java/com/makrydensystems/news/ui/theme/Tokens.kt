@@ -1,0 +1,36 @@
+package com.makrydensystems.news.ui.theme
+
+import androidx.compose.ui.unit.dp
+
+/**
+ * Shared spacing + border tokens (2026-12-01 UI upgrade): one set of
+ * numbers for every screen, so a card on Home and a card on Weather
+ * never drift apart again. Screens that predate this file use their
+ * own literals — migrate them here when they are next touched, never
+ * in a drive-by.
+ */
+object StarBrookSpacing {
+    /** Screen edge padding (the feed's 16dp inset). */
+    val screen = 16.dp
+
+    /** Padding inside a card. */
+    val card = 14.dp
+
+    /** Gap between sections in a scrolling column. */
+    val section = 12.dp
+
+    /** Gap between items inside a card / row. */
+    val item = 8.dp
+
+    /** Gap between chips in a row. */
+    val chip = 8.dp
+}
+
+/** Shared border widths: 1dp hairlines everywhere, gold included. */
+object StarBrookBorders {
+    /** Card outline / divider hairline. */
+    val card = 1.dp
+
+    /** Gold outline (source pills, trust badges, secondary buttons). */
+    val gold = 1.dp
+}
