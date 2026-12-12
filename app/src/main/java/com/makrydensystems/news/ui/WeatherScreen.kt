@@ -737,7 +737,7 @@ private fun baseMapTileUrl(z: Int, x: Int, y: Int): String =
  * attribution line under the radar stays as-is.
  */
 private const val OSM_TILE_USER_AGENT =
-    "StarBrookNews/1.0 (https://makrydensystems.com; matt@makrydensystems.com)"
+    "StarBrookNews/1.0 (https://starbrooknews.com; matt@makrydensystems.com)"
 
 /**
  * Weather tab (v1). NWS only. No ZIP = prompt, no video, no default

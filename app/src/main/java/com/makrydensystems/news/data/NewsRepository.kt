@@ -52,6 +52,11 @@ private const val LIVE_POLL_MS = 5L * 60 * 1000 // latest.json (Live Now) every 
 private const val SUPABASE_REST_BASE = "https://bamrgsjgvakyucyqtwlg.supabase.co/rest/v1/"
 private const val STORY_BODY_EXTRACT_URL =
     "https://bamrgsjgvakyucyqtwlg.supabase.co/functions/v1/story-body-extract"
+// Deliberately STILL the old domain (2026-12-12): this build parses
+// both domains' read links, but installed older builds cannot parse
+// starbrooknews.com ones, so Original links keep generating in the
+// old shape (which 301s, query preserved) until adoption allows the
+// flip. Parsing both is the requirement; generation flips later.
 private const val ORIGINAL_READ_BASE = "https://makrydensystems.com/news/read?original="
 
 interface NewsRepository {
@@ -677,7 +682,11 @@ class NewsRepositoryImpl(
 
     override suspend fun saveStory(story: Story) {
         withContext(Dispatchers.IO) {
-            db.savedStoryDao().insert(SavedStoryEntity.fromStory(restampImplausiblePublished(story)))
+            // Canonical news-link key (2026-12-12): the same story
+            // saved from either domain lands on one Shelf row.
+            // Non-news links are stored byte-for-byte as before.
+            val keyed = story.copy(link = NewsLinks.canonicalNewsLink(story.link))
+            db.savedStoryDao().insert(SavedStoryEntity.fromStory(restampImplausiblePublished(keyed)))
         }
     }
 
@@ -712,11 +721,11 @@ class NewsRepositoryImpl(
     }
 
     override suspend fun unsaveStory(link: String) {
-        withContext(Dispatchers.IO) { db.savedStoryDao().deleteByLink(link) }
+        withContext(Dispatchers.IO) { db.savedStoryDao().deleteByLink(NewsLinks.canonicalNewsLink(link)) }
     }
 
     override fun isSavedFlow(link: String): Flow<Boolean> =
-        db.savedStoryDao().isSaved(link)
+        db.savedStoryDao().isSaved(NewsLinks.canonicalNewsLink(link))
 
     // --- Manual refresh (pull-to-refresh / ErrorState retry) ---
 

@@ -33,7 +33,7 @@ import java.io.IOException
 // User-Agent with contact info; the AppContainer interceptor supplies the
 // generic app UA, and NWS calls override it per-request below.
 // ---------------------------------------------------------------------------
-private const val NWS_USER_AGENT = "StarBrookNews/1.0 (makrydensystems.com)"
+private const val NWS_USER_AGENT = "StarBrookNews/1.0 (starbrooknews.com)"
 private const val ZIPCODE_USER_AGENT = "StarBrookNews/1.0 (Android)"
 // Notification-toggle polling (PushModule): NWS alerts re-check interval
 // while the Weather screen's alerts flow is collected (app open on

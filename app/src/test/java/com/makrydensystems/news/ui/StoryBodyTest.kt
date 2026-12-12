@@ -1,5 +1,6 @@
 package com.makrydensystems.news.ui
 
+import com.makrydensystems.news.data.NewsLinks
 import com.makrydensystems.news.data.model.Story
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
@@ -108,5 +109,33 @@ class StoryBodyTest {
         val paragraphs = storedBodyParagraphs(storyWithBody(body))
         assertTrue(paragraphs!!.joinToString(" ").length > windExcerpt.length)
         assertTrue(!paragraphs.joinToString(" ").endsWith("…"))
+    }
+
+    // --- both domains (2026-12-12) ---
+
+    @Test
+    fun newDomainOriginalLinkDecodesAndParses() {
+        val entry = """
+            {"title":"High Wind Warning tonight for northwest Oklahoma",
+             "source":"StarBrook Newsroom",
+             "excerpt":"$windExcerpt",
+             "link":"https://starbrooknews.com/read?original=df3f915f-44d4-457d-a5df-ffbac998d777",
+             "published":1795903249687,
+             "section":"local",
+             "body":"A cold front moves through Oklahoma tonight."}
+        """.trimIndent()
+        val story = json.decodeFromString<Story>(entry)
+        assertEquals(
+            "df3f915f-44d4-457d-a5df-ffbac998d777",
+            NewsLinks.parseReadLink(story.link).originalId,
+        )
+        // Same canonical identity as the old-domain Original link,
+        // so a Shelf save under either domain is one row.
+        assertEquals(
+            NewsLinks.canonicalShelfUrl(
+                "https://makrydensystems.com/news/read?original=df3f915f-44d4-457d-a5df-ffbac998d777",
+            ),
+            NewsLinks.canonicalShelfUrl(story.link),
+        )
     }
 }

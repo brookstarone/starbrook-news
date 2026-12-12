@@ -36,6 +36,7 @@ import coil.compose.AsyncImagePainter
 import coil.compose.LocalImageLoader
 import coil.compose.rememberAsyncImagePainter
 import com.makrydensystems.news.data.ExtractResult
+import com.makrydensystems.news.data.NewsLinks
 import com.makrydensystems.news.data.NewsRepository
 import com.makrydensystems.news.data.di.AppContainer
 import com.makrydensystems.news.data.model.isPlausibleStoryPublished
@@ -102,37 +103,6 @@ internal sealed interface BodyState {
 
     /** Extraction was attempted and failed — excerpt plus a "Read at source" link. */
     data object Unavailable : BodyState
-}
-
-/** What an incoming read link can carry: a direct article URL, a read-page ?u= / ?original=, or a /n/<code> short code. */
-private data class ParsedReadLink(
-    val articleUrl: String?,
-    val originalId: String?,
-    val shortCode: String?,
-)
-
-private fun parseReadLink(rawLink: String): ParsedReadLink {
-    val trimmed = rawLink.trim()
-    if (trimmed.isBlank()) return ParsedReadLink(null, null, null)
-    val uri = runCatching { Uri.parse(trimmed) }.getOrNull()
-    val host = uri?.host?.lowercase().orEmpty()
-    val path = uri?.path.orEmpty()
-    if ("makrydensystems.com" in host) {
-        if ("/news/read" in path) {
-            return ParsedReadLink(
-                articleUrl = uri?.getQueryParameter("u")?.takeIf { it.isNotBlank() },
-                originalId = uri?.getQueryParameter("original")?.takeIf { it.isNotBlank() },
-                shortCode = null,
-            )
-        }
-        val code = Regex("^/n/([A-Za-z0-9]{8})$").find(path)?.groupValues?.getOrNull(1)
-        if (code != null) return ParsedReadLink(null, null, code)
-    }
-    return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-        ParsedReadLink(trimmed, null, null)
-    } else {
-        ParsedReadLink(null, null, null)
-    }
 }
 
 /** Same article ignoring tracking query params (?traffic_source=rss etc.) and fragments. */
@@ -389,14 +359,18 @@ private class ReadViewModel(
      * warm while the app is open.
      */
     private suspend fun resolveOnce(): ReadState {
-        val parsed = parseReadLink(link)
+        val parsed = NewsLinks.parseReadLink(link)
         val articleUrl = parsed.articleUrl
+        // Same story, either domain: a cached/saved row keyed by the
+        // old-domain link must match a new-domain tap (and reverse).
+        val canonicalLink = NewsLinks.canonicalNewsLink(link)
 
         val cached = runCatching {
             val morning = runCatching { repo.editionsFlow("morning").first().stories }.getOrNull().orEmpty()
             val evening = runCatching { repo.editionsFlow("evening").first().stories }.getOrNull().orEmpty()
             (morning + evening).firstOrNull { story ->
                 story.link == link ||
+                    NewsLinks.canonicalNewsLink(story.link) == canonicalLink ||
                     (articleUrl != null &&
                         (story.link == articleUrl || sameArticleUrl(story.link, articleUrl))) ||
                     (title.isNotBlank() && story.title.equals(title, ignoreCase = true))
@@ -409,6 +383,7 @@ private class ReadViewModel(
             runCatching { repo.savedFlow().first() }.getOrNull()
                 ?.firstOrNull { row ->
                     row.link == link ||
+                        NewsLinks.canonicalNewsLink(row.link) == canonicalLink ||
                         (articleUrl != null &&
                             (row.link == articleUrl || sameArticleUrl(row.link, articleUrl)))
                 }
@@ -456,7 +431,7 @@ private class ReadViewModel(
             null
         }
         val breakingStory = breaking?.let { b ->
-            breakingReadStory(b, link, title, articleUrl, parseReadLink(b.url).articleUrl)
+            breakingReadStory(b, link, title, articleUrl, NewsLinks.parseReadLink(b.url).articleUrl)
         }
         // Outlet fallback (2026-12-01, SoCal flood): the live entry's
         // corroborating outlets, unwrapped to real article URLs the
@@ -464,7 +439,7 @@ private class ReadViewModel(
         // read-page link carrying ?u=). Each outlet carries its own
         // source label, shown when it is the one that reads.
         val outletCandidates = breaking?.outlets.orEmpty().mapNotNull { outlet ->
-            val outletUrl = parseReadLink(outlet.url).articleUrl
+            val outletUrl = NewsLinks.parseReadLink(outlet.url).articleUrl
                 ?: outlet.url.takeIf { it.isNotBlank() }
             outletUrl?.let { ReadCandidate(it, outlet.source) }
         }

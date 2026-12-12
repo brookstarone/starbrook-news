@@ -1,6 +1,7 @@
 package com.makrydensystems.news.ui
 
 import com.makrydensystems.news.data.ExtractResult
+import com.makrydensystems.news.data.NewsLinks
 import com.makrydensystems.news.data.model.Breaking
 import com.makrydensystems.news.data.model.BreakingOutlet
 import kotlinx.coroutines.runBlocking
@@ -307,5 +308,38 @@ class BreakingReadTest {
         )
         assertNull(inner.excerpt)
         assertEquals(1, inner.outletCount)
+    }
+
+    // --- both domains (2026-12-12): starbrooknews.com links parse
+    // identically to makrydensystems.com ones, so flipping JSON
+    // generation to the new domain cannot strand the reader. ---
+
+    @Test
+    fun newDomainBreakingLinkUnwrapsAndMatches() {
+        val newReadLink = "https://starbrooknews.com/read?u=$videoUrl"
+        assertEquals(videoUrl, NewsLinks.parseReadLink(newReadLink).articleUrl)
+        val newBreaking = breaking1917.copy(url = newReadLink)
+        val story = breakingReadStory(
+            newBreaking, newReadLink, "", videoUrl,
+            NewsLinks.parseReadLink(newBreaking.url).articleUrl,
+        )
+        assertEquals(excerpt, story?.excerpt)
+        assertEquals(videoUrl, story?.link)
+    }
+
+    @Test
+    fun newDomainOutletLinkUnwraps() {
+        // Outlet fallback unwrapping (resolveOnce) goes through the
+        // same parser: a new-domain outlet read link yields the
+        // outlet's article URL, not the read page itself.
+        val outlet = BreakingOutlet(
+            "ABC News",
+            "https://starbrooknews.com/read?u=https://abcnews.go.com/US/story?id=1",
+            "10m ago",
+        )
+        assertEquals(
+            "https://abcnews.go.com/US/story?id=1",
+            NewsLinks.parseReadLink(outlet.url).articleUrl,
+        )
     }
 }

@@ -463,11 +463,16 @@ class PortalRepository(
             // Deterministic id: the same story always upserts to the same
             // row (a fresh random UUID on every push would churn the PK
             // under merge-duplicates). nameUUIDFromBytes is v3, stable
-            // per URL — the server only needs it unique + stable.
+            // per URL — the server only needs it unique + stable. The id
+            // derives from the CANONICAL url (2026-12-12) so the same
+            // story saved under either news domain converges to one row
+            // instead of two ids sharing one url_hash; for old-domain
+            // links the canonical form is the link itself, so existing
+            // row ids are unchanged.
             put(
                 "id",
                 java.util.UUID.nameUUIDFromBytes(
-                    ("shelf:${row.link}").toByteArray(Charsets.UTF_8),
+                    ("shelf:${canonicalUrl(row.link)}").toByteArray(Charsets.UTF_8),
                 ).toString(),
             )
             put("user_id", uid)
@@ -629,20 +634,14 @@ class PortalRepository(
                 preservedOutsideIds.filter { it !in mergedSections }
         }
 
-        /** Canonical URL for url_hash: tracking params stripped
-         * (utm_*, fbclid, gclid, mc_*, _ga), fragment dropped. */
-        fun canonicalUrl(url: String): String {
-            val noFragment = url.substringBefore("#")
-            val base = noFragment.substringBefore("?")
-            val query = noFragment.substringAfter("?", "")
-            if (query.isBlank()) return base
-            val kept = query.split("&").filter { param ->
-                val key = param.substringBefore("=").lowercase()
-                !(key.startsWith("utm_") || key == "fbclid" || key == "gclid" ||
-                    key.startsWith("mc_") || key == "_ga" || key == "_gl")
-            }
-            return if (kept.isEmpty()) base else "$base?${kept.joinToString("&")}"
-        }
+        /** Canonical URL for url_hash: both news domains collapse
+         * to the old-domain form first (NewsLinks.canonicalNewsLink —
+         * existing Shelf hashes are unchanged, a starbrooknews.com
+         * save of the same story hashes identically), then tracking
+         * params stripped (utm_*, fbclid, gclid, mc_*, _ga, _gl),
+         * fragment dropped. */
+        fun canonicalUrl(url: String): String =
+            NewsLinks.canonicalShelfUrl(url)
 
         /** Lowercase hex SHA-1 of the canonical URL (migration spec). */
         fun urlHash(url: String): String {
@@ -748,7 +747,10 @@ private data class RemoteShelfItem(
     val deleted: Boolean,
 ) {
     fun toEntity(): SavedStoryEntity = SavedStoryEntity(
-        link = url,
+        // Canonical key (2026-12-12): a row saved on the web under
+        // either news domain lands locally under the same link a
+        // phone save uses, so isSaved/unsave match across domains.
+        link = NewsLinks.canonicalNewsLink(url),
         title = title.ifBlank { url },
         source = source.orEmpty(),
         excerpt = snippet,
