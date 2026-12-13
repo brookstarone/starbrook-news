@@ -22,7 +22,9 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.makrydensystems.news.data.isNonBadgeStory
 import com.makrydensystems.news.data.model.Breaking
+import com.makrydensystems.news.data.outletKey
 import com.makrydensystems.news.data.model.LiveItem
 import com.makrydensystems.news.ui.theme.StarBrookColors
 import com.makrydensystems.news.ui.theme.StarBrookType
@@ -108,7 +110,18 @@ fun BreakingStrip(
                     val meta = buildList {
                         add(breaking.source)
                         breakingAgeText(breaking)?.let { add(it) }
-                        if (breaking.outletCount > 1) add("${breaking.outletCount} outlets")
+                        // Badge integrity (Wave 1 parity): recount
+                        // distinct outlets, primary excluded; a
+                        // non-badge headline never claims outlets.
+                        val gatedOutlets = if (isNonBadgeStory(breaking.title)) 1
+                        else if (breaking.outlets.isNotEmpty()) {
+                            val seen = mutableSetOf(outletKey(breaking.source, breaking.url))
+                            1 + breaking.outlets.count { o ->
+                                val key = outletKey(o.source, o.url)
+                                key.isNotEmpty() && seen.add(key)
+                            }
+                        } else breaking.outletCount
+                        if (gatedOutlets > 1) add("$gatedOutlets outlets")
                     }.joinToString(" · ")
                     Text(
                         text = meta,

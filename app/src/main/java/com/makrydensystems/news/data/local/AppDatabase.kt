@@ -80,6 +80,15 @@ interface CachedStoryDao {
     )
     fun searchStories(pattern: String): Flow<List<Story>>
 
+    /**
+     * Every cached story, for tokenized/fuzzy search ranking in
+     * memory (SearchRank). The LIKE query above cannot express
+     * misspelling tolerance, so search ranks this pool instead;
+     * the cache is two editions, small enough to rank per keystroke.
+     */
+    @Query("SELECT * FROM cached_stories ORDER BY published DESC")
+    fun allCachedStories(): Flow<List<Story>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(stories: List<Story>)
 

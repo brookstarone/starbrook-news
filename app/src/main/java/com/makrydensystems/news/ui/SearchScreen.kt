@@ -34,11 +34,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.makrydensystems.news.data.NewsRepository
+import com.makrydensystems.news.data.rankSearchStories
+import com.makrydensystems.news.data.scoresLeagueFor
 import com.makrydensystems.news.data.di.AppContainer
 import com.makrydensystems.news.data.model.Story
 import com.makrydensystems.news.ui.components.EmptyState
 import com.makrydensystems.news.ui.components.NewsCard
 import com.makrydensystems.news.ui.components.PortalOutlineButton
+import com.makrydensystems.news.ui.components.Scoreboard
 import com.makrydensystems.news.ui.theme.StarBrookColors
 import com.makrydensystems.news.ui.theme.StarBrookShapes
 import com.makrydensystems.news.ui.theme.StarBrookType
@@ -114,8 +117,14 @@ private class SearchViewModel(private val repo: NewsRepository) : ViewModel() {
                     results.value = emptyList()
                     completedQuery.value = ""
                 } else {
-                    combine(repo.searchStories(trimmed), editionStories) { cached, live ->
-                        rankSearch(trimmed, cached, live)
+                    // Tokenized/fuzzy ranking over the whole pool
+                    // (cached + live editions) — web Wave 1 parity.
+                    // The old Room LIKE prefilter could not express
+                    // misspelling tolerance ("Trunp") or word order
+                    // ("Bengals Chiefs"), so it is no longer in
+                    // the search path.
+                    combine(repo.cachedStoriesFlow(), editionStories) { cached, live ->
+                        rankSearchStories(trimmed, cached + live)
                     }.collect { ranked ->
                         results.value = ranked
                         completedQuery.value = trimmed
@@ -144,40 +153,6 @@ private class SearchViewModel(private val repo: NewsRepository) : ViewModel() {
             }
         }
     }
-}
-
-/**
- * Ranked search over the merged cache + live editions. Title matches
- * first, then title word matches, then source, then excerpt, then
- * any-word matches across title/source/excerpt; newest first inside
- * each rank. A story that matches nothing is dropped (the live
- * editions arrive unfiltered, unlike the Room LIKE query). A story
- * carried in both editions is ranked under EACH title and deduped
- * after sorting, so it keeps its best-matching title — the pipeline
- * rewrites titles between editions, and the morning title may be the
- * one the query matches.
- */
-private fun rankSearch(query: String, cached: List<Story>, live: List<Story>): List<Story> {
-    val q = query.trim().lowercase()
-    if (q.isBlank()) return emptyList()
-    val words = q.split(Regex("\\s+")).filter { it.length > 1 }
-    return (cached + live).mapNotNull { story ->
-        val title = story.title.lowercase()
-        val source = story.source.lowercase()
-        val excerpt = story.excerpt?.lowercase().orEmpty()
-        val rank = when {
-            title.contains(q) -> 0
-            words.isNotEmpty() && words.all { title.contains(it) } -> 1
-            source.contains(q) -> 2
-            excerpt.contains(q) -> 3
-            words.isNotEmpty() && words.all { "$title $source $excerpt".contains(it) } -> 4
-            else -> return@mapNotNull null
-        }
-        rank to story
-    }
-        .sortedWith(compareBy({ it.first }, { -it.second.published }))
-        .distinctBy { it.second.link }
-        .map { it.second }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -285,6 +260,20 @@ fun SearchScreen(
                     }
                 }
             }
+            // Scores intent (web parity): a team/league/score query
+            // answers from the live scoreboard above the story
+            // hits. No matching game today = no card (Scoreboard
+            // hides itself); story results still show below.
+            val intentLeague = if (query.isNotBlank()) scoresLeagueFor(query) else null
+            if (intentLeague != null) {
+                item {
+                    Scoreboard(
+                        repository = container.scoresRepository,
+                        fixedLeagueId = intentLeague.id,
+                        intentQuery = query,
+                    )
+                }
+            }
             if (query.isBlank()) {
                 item {
                     EmptyState(
@@ -294,7 +283,7 @@ fun SearchScreen(
                 }
             } else if (results.isNotEmpty()) {
                 items(results) { story ->
-                    NewsCard(story = story, onClick = { onStoryClick(story) }, outletCount = story.outletCount)
+                    NewsCard(story = story, onClick = { onStoryClick(story) })
                 }
             } else if (!searching && !liveLoaded) {
                 // Live load finished and came back empty: offline or the

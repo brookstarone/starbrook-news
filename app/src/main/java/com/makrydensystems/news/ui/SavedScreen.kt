@@ -156,7 +156,7 @@ fun SavedScreen(
             } else {
                 items(saved, key = { it.link }) { story ->
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NewsCard(story = story, onClick = { onStoryClick(story) }, outletCount = story.outletCount)
+                        NewsCard(story = story, onClick = { onStoryClick(story) })
                         // One button system (2026-12-01): the same gold-outline
                         // secondary, full width (the old OutlinedButton was
                         // transparent-container; the system secondary fills

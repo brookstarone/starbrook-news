@@ -45,6 +45,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.makrydensystems.news.data.EditionLoad
 import com.makrydensystems.news.data.MarketsData
 import com.makrydensystems.news.data.NewsRepository
+import com.makrydensystems.news.data.isBettingStory
 import com.makrydensystems.news.data.SettingsStore
 import com.makrydensystems.news.data.di.AppContainer
 import com.makrydensystems.news.data.model.BriefingVideo
@@ -62,6 +63,7 @@ import com.makrydensystems.news.ui.components.MarketsSection
 import com.makrydensystems.news.ui.components.NewsCard
 import com.makrydensystems.news.ui.components.OriginalsSection
 import com.makrydensystems.news.ui.components.PortalOutlineButton
+import com.makrydensystems.news.ui.components.Scoreboard
 import com.makrydensystems.news.ui.components.SectionHeader
 import com.makrydensystems.news.ui.components.SkeletonList
 import com.makrydensystems.news.ui.components.VideoCard
@@ -356,7 +358,11 @@ fun HomeScreen(
             is FeedState.Error -> 1
             is FeedState.Data -> {
                 val visible = visibleStoriesFor(state.value, selectedSection)
-                if (visible.isEmpty()) 1 else visible.size + 1
+                // +1 for the scoreboard card in the Sports view.
+                val scoreboardItems =
+                    if (selectedSection?.storySection == "sports") 1 else 0
+                if (visible.isEmpty()) 1 + scoreboardItems
+                else visible.size + 1 + scoreboardItems
             }
         }
         val liveItems = when (val state = liveState) {
@@ -534,6 +540,17 @@ fun HomeScreen(
             is FeedState.Data -> {
                 val active = selectedSection
                 val stories = visibleStoriesFor(state.value, active)
+                // Scoreboard (app parity 2026-12-13): top of
+                // Sports, above the stories — the web order, and
+                // shown even when the edition carries no sports
+                // stories. Real scores via /api/scores; a reader
+                // who tapped Sports for the Lions score gets it
+                // without leaving StarBrook.
+                if (active?.storySection == "sports") {
+                    item {
+                        Scoreboard(repository = container.scoresRepository)
+                    }
+                }
                 if (stories.isEmpty()) {
                     item {
                         if (active == null) {
@@ -568,7 +585,6 @@ fun HomeScreen(
                             onClick = { onStoryClick(first) },
                             isSaved = firstSaved,
                             onBookmarkClick = { onBookmark(first, firstSaved) },
-                            outletCount = first.outletCount,
                         )
                     }
                     items(stories.drop(1)) { story ->
@@ -579,7 +595,6 @@ fun HomeScreen(
                             onClick = { onStoryClick(story) },
                             isSaved = saved,
                             onBookmarkClick = { onBookmark(story, saved) },
-                            outletCount = story.outletCount,
                         )
                     }
                 }
@@ -771,7 +786,16 @@ private fun visibleStoriesFor(stories: List<Story>, active: DrawerSection?): Lis
     } else {
         null
     } ?: return stories
-    return stories.filter { it.section.lowercase() == wanted }
+    val filtered = stories.filter { it.section.lowercase() == wanted }
+    // Sports: results/recaps lead, betting/odds pieces sort last
+    // (web rule, 2026-12-13 — an odds story led Sports while the
+    // Lions were playing). Stable sort keeps edition order inside
+    // each group.
+    return if (wanted == "sports") {
+        filtered.sortedBy { if (isBettingStory(it.title)) 1 else 0 }
+    } else {
+        filtered
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -70,6 +70,9 @@ interface NewsRepository {
     fun liveNowFlow(): Flow<List<LiveItem>>
     fun videosFlow(): Flow<List<BriefingVideo>>
     fun searchStories(query: String): Flow<List<Story>>
+
+    /** All cached stories for in-memory tokenized/fuzzy ranking. */
+    fun cachedStoriesFlow(): Flow<List<Story>>
     fun savedFlow(): Flow<List<Story>>
     suspend fun saveStory(story: Story)
     suspend fun unsaveStory(link: String)
@@ -674,6 +677,9 @@ class NewsRepositoryImpl(
             .replace("_", "\\_")
         return db.cachedStoryDao().searchStories("%$escaped%")
     }
+
+    override fun cachedStoriesFlow(): Flow<List<Story>> =
+        db.cachedStoryDao().allCachedStories()
 
     // --- Saved / Shelf (local Room only in v1) ---
 

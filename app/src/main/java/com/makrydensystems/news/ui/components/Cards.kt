@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.makrydensystems.news.data.gatedOutletCount
 import com.makrydensystems.news.data.model.BriefingVideo
 import com.makrydensystems.news.data.model.Story
 import com.makrydensystems.news.data.model.isBusinessVideo
@@ -157,34 +158,29 @@ private fun SourcePill(
 }
 
 /**
- * The trust badge (web `.trust`), on EVERY card, always: "Confirmed
- * by N outlets" — gold when 3+ outlets confirm the story, muted
- * when it stands on one source. [outletCount] is the edition JSON's
- * `n` key; it defaults to 1 because [Story] does not carry `n` yet
- * (the data agent owns that field — until it lands, every card
- * honestly reads "Confirmed by 1 outlet", the web's own fallback
- * when `n` is absent).
+ * The trust badge (web `.trust`): "Confirmed by N outlets", gold,
+ * shown only when 2+ distinct outlets cover the same event — the
+ * web Wave 1 rule. A single-source story (and every betting/odds,
+ * listicle, opinion or guide headline, whatever its payload `n`
+ * claims) carries no badge. [outletCount] must already be gated
+ * (BadgeRules.gatedOutletCount); cards compute it from the story.
  */
 @Composable
 fun TrustBadge(
     outletCount: Int = 1,
     modifier: Modifier = Modifier,
 ) {
-    val confirmed = outletCount >= 3
+    if (outletCount < 2) return
     Surface(
         modifier = modifier,
         shape = StarBrookShapes.chip,
-        color = if (confirmed) StarBrookColors.gold else Color.Transparent,
-        border = BorderStroke(
-            StarBrookBorders.gold,
-            if (confirmed) StarBrookColors.gold else StarBrookColors.border,
-        ),
+        color = StarBrookColors.gold,
+        border = BorderStroke(StarBrookBorders.gold, StarBrookColors.gold),
     ) {
         Text(
-            text = if (outletCount == 1) "Confirmed by 1 outlet"
-            else "Confirmed by $outletCount outlets",
+            text = "Confirmed by $outletCount outlets",
             style = StarBrookType.label,
-            color = if (confirmed) StarBrookColors.onGold else StarBrookColors.textSecondary,
+            color = StarBrookColors.onGold,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
         )
@@ -288,8 +284,8 @@ private fun SaveButton(
  * headlines wrap to three lines and ellipsize; nothing may push the
  * meta row off the card. [isSaved] / [onBookmarkClick] wire the
  * bookmark toggle to the caller's saved-stories flow; when
- * [onBookmarkClick] is null no bookmark renders. [outletCount] is
- * the edition JSON's `n` key (see [TrustBadge]; defaults to 1).
+ * [onBookmarkClick] is null no bookmark renders. The trust badge
+ * is gated from the story itself (see [TrustBadge]).
  */
 @Composable
 fun FeaturedCard(
@@ -298,7 +294,6 @@ fun FeaturedCard(
     modifier: Modifier = Modifier,
     isSaved: Boolean = false,
     onBookmarkClick: (() -> Unit)? = null,
-    outletCount: Int = 1,
 ) {
     Surface(
         modifier = modifier
@@ -380,7 +375,7 @@ fun FeaturedCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                TrustBadge(outletCount = outletCount)
+                TrustBadge(outletCount = gatedOutletCount(story))
                 if (onBookmarkClick != null) {
                     SaveButton(isSaved = isSaved, onClick = onBookmarkClick)
                 }
@@ -399,8 +394,8 @@ fun FeaturedCard(
  *
  * [isSaved] / [onBookmarkClick] wire the bookmark toggle to the
  * caller's saved-stories flow (Room DAO / repository — no new API);
- * when [onBookmarkClick] is null no bookmark renders. [outletCount]
- * is the edition JSON's `n` key (see [TrustBadge]; defaults to 1).
+ * when [onBookmarkClick] is null no bookmark renders. The trust
+ * badge is gated from the story itself (see [TrustBadge]).
  */
 @Composable
 fun NewsCard(
@@ -409,7 +404,6 @@ fun NewsCard(
     modifier: Modifier = Modifier,
     isSaved: Boolean = false,
     onBookmarkClick: (() -> Unit)? = null,
-    outletCount: Int = 1,
 ) {
     Surface(
         modifier = modifier
@@ -495,7 +489,7 @@ fun NewsCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            TrustBadge(outletCount = outletCount)
+            TrustBadge(outletCount = gatedOutletCount(story))
             if (onBookmarkClick != null) {
                 SaveButton(isSaved = isSaved, onClick = onBookmarkClick)
             }

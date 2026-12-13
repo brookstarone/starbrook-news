@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.makrydensystems.news.data.NewsRepository
 import com.makrydensystems.news.data.NewsRepositoryImpl
+import com.makrydensystems.news.data.ScoresRepository
 import com.makrydensystems.news.data.PortalAuth
 import com.makrydensystems.news.data.PortalRepository
 import com.makrydensystems.news.data.SettingsStore
@@ -84,6 +85,10 @@ class AppContainer(context: Context) {
         settingsStore,
         StarBrookApi.SUPABASE_ANON_KEY.takeIf { it.isNotBlank() },
     )
+
+    // Live scoreboard (app parity 2026-12-13): /api/scores proxy +
+    // ESPN fallback, shared OkHttp client.
+    val scoresRepository: ScoresRepository = ScoresRepository(okHttpClient)
 
     val weatherRepository: WeatherRepository =
         WeatherRepositoryImpl(okHttpClient, settingsStore)

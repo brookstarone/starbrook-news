@@ -160,8 +160,19 @@ class AppUpdateChecker(
      * download or a downloaded update.
      */
     suspend fun checkNow(): ManualCheckResult {
+        // One retry: a single dropped connection on mobile data read as
+        // "Couldn't check" on Matthew's phone (Dec 13, 2026) while the
+        // manifest itself was live and correct. The user asked, so a
+        // transient failure gets a second attempt before Failed.
         val manifest = try {
-            fetchManifest()
+            try {
+                fetchManifest()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                delay(1_000)
+                fetchManifest()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

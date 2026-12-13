@@ -65,7 +65,7 @@ fun MarketsSection(
         }
         if (showStories) {
             markets.stories.forEach { story ->
-                NewsCard(story = story, onClick = { onStoryClick(story) }, outletCount = story.outletCount)
+                NewsCard(story = story, onClick = { onStoryClick(story) })
             }
         }
     }
@@ -91,7 +91,7 @@ fun OriginalsSection(
     ) {
         SectionHeader(title = "StarBrook Originals")
         stories.forEach { story ->
-            NewsCard(story = story, onClick = { onStoryClick(story) }, outletCount = story.outletCount)
+            NewsCard(story = story, onClick = { onStoryClick(story) })
         }
     }
 }

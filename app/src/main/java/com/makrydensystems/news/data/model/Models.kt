@@ -34,7 +34,7 @@ import kotlinx.serialization.Transient
 // ---------------------------------------------------------------------------
 @Serializable
 @Entity(tableName = "cached_stories", primaryKeys = ["link", "edition"])
-data class Story(
+data class Story @Ignore constructor(
     val title: String,
     val source: String,
     val excerpt: String? = null,
@@ -75,6 +75,51 @@ data class Story(
     // future amendment stamps `amended_at` in the JSON instead of
     // rewriting `published`.
     @Transient val editionPosition: Int = 0,
+    // Same-event coverage from the edition JSON ("coverage": nested
+    // story entries, newest first — edition.ts clusterCoverage).
+    // @Ignore like Breaking.outlets: no Room column, no migration;
+    // cached/saved rows carry an empty list and the badge then
+    // trusts the server-gated "n" (BadgeRules.gatedOutletCount).
+    // When coverage IS present the app recounts the badge itself
+    // (outlet dedupe, same-event gate, no odds badge).
+    @Ignore val coverage: List<CoverageStory> = emptyList(),
+) {
+    // Room constructor: kapt rejects the primary constructor (the
+    // @Ignore coverage parameter has no column), so this covers
+    // exactly the stored columns, like Breaking's. Serialization
+    // keeps using the primary constructor.
+    constructor(
+        title: String,
+        source: String,
+        excerpt: String?,
+        link: String,
+        published: Long,
+        section: String,
+        image: String?,
+        body: String?,
+        isOriginal: Boolean,
+        beat: String?,
+        outletCount: Int,
+        edition: String,
+        editionPosition: Int,
+    ) : this(
+        title, source, excerpt, link, published, section, image, body,
+        isOriginal, beat, outletCount, edition, editionPosition,
+        emptyList(),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// CoverageStory — one same-event entry from a story's "coverage" list
+// in the edition JSON. Only the fields the badge gate reads; unknown
+// keys (excerpt/image/section/n/...) are ignored by the decoder.
+// ---------------------------------------------------------------------------
+@Serializable
+data class CoverageStory(
+    val title: String = "",
+    val source: String = "",
+    val link: String = "",
+    val published: Long = 0L,
 )
 
 // ---------------------------------------------------------------------------

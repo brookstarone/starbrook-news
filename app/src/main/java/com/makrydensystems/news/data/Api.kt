@@ -28,6 +28,11 @@ object StarBrookApi {
     // app/build.gradle.kts). An empty key means "sign-in unavailable in
     // this build" — the Hub says so instead of failing mysteriously.
     const val SUPABASE_URL = "https://bamrgsjgvakyucyqtwlg.supabase.co"
+
+    /** Live scores edge proxy — the same /api/scores the website's
+     * Sports scoreboard uses (one cached ESPN fetch for every
+     * reader). App parity, 2026-12-13. */
+    const val SCORES_PROXY = "https://starbrooknews.com/api/scores"
     const val PORTAL_SITE = "https://makrydensystems.com"
     val SUPABASE_ANON_KEY: String get() = BuildConfig.SUPABASE_ANON_KEY
 
