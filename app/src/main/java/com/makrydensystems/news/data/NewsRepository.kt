@@ -631,8 +631,9 @@ class NewsRepositoryImpl(
 
     /**
      * Original row → [Story], mirroring the web pipeline's originalToStory
-     * (publish-stage/edition-originals.ts): beat national/tech/culture
-     * keeps its section, every other beat (incl. oklahoma) is local.
+     * (publish-stage/edition-originals.ts): beat world/politics/tech/
+     * culture keeps its section, the legacy national beat lands in
+     * National & Politics, every other beat (incl. oklahoma) is local.
      * Excerpt is the first 200 chars of the stored body at a word
      * boundary. The stored `byline` is kept verbatim (it is already
      * cased: "… — Oklahoma Desk. Edited by CADE.").
@@ -640,7 +641,8 @@ class NewsRepositoryImpl(
     private fun OriginalRow.toOriginalStory(): OriginalStory {
         val beatValue = beat?.takeIf { it.isNotBlank() } ?: "oklahoma"
         val section = when (beatValue.lowercase()) {
-            "national" -> "national"
+            "world" -> "world"
+            "politics", "national" -> "politics"
             "tech" -> "tech"
             "culture" -> "culture"
             else -> "local"

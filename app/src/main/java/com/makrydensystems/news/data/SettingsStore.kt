@@ -212,8 +212,11 @@ class SettingsStore(context: Context) {
      */
     private fun migratedSections(prefs: Preferences): Set<String> {
         val stored = prefs[Keys.SECTIONS] ?: return ALL_SECTIONS
-        if (prefs[Keys.SECTIONS_MIGRATED_R02] == true) return stored
-        return stored + SECTIONS_ADDED_R02
+        return migratedSectionSet(
+            stored,
+            r02Migrated = prefs[Keys.SECTIONS_MIGRATED_R02] == true,
+            worldMigrated = prefs[Keys.SECTIONS_MIGRATED_WORLD] == true,
+        )
     }
 
     suspend fun setSectionEnabled(section: String, enabled: Boolean) {
@@ -225,6 +228,7 @@ class SettingsStore(context: Context) {
             val current = migratedSections(prefs)
             prefs[Keys.SECTIONS] = if (enabled) current + section else current - section
             prefs[Keys.SECTIONS_MIGRATED_R02] = true
+            prefs[Keys.SECTIONS_MIGRATED_WORLD] = true
         }
     }
 
@@ -292,6 +296,7 @@ class SettingsStore(context: Context) {
         val EDITION = stringPreferencesKey("edition")
         val SECTIONS = stringSetPreferencesKey("sections")
         val SECTIONS_MIGRATED_R02 = booleanPreferencesKey("sections_migrated_r02")
+        val SECTIONS_MIGRATED_WORLD = booleanPreferencesKey("sections_migrated_world")
         val ZIP = stringPreferencesKey("zip")
         val NOTIFY_BREAKING = booleanPreferencesKey("notify_breaking")
         val NOTIFY_MORNING = booleanPreferencesKey("notify_morning")
@@ -323,12 +328,61 @@ class SettingsStore(context: Context) {
         // Entertainment / Gaming / Fashion from Top Stories (6 of 17 in
         // the 2026-11-24 morning edition). New sections are on by default;
         // users turn them off in Settings / the Portal Hub like the rest.
+        // Build 43 (2026-12-13): World + National & Politics join.
+        // "national" stays in the set on purpose: Build 43 ships
+        // BEFORE the server flip, so pre-flip editions still carry
+        // section "national" and must keep rendering; after the flip
+        // it simply stops arriving (breaking/originals may still use
+        // it). Removing it would drop hard news on one side of the
+        // flip or the other.
         val ALL_SECTIONS: Set<String> =
             setOf(
-                "national", "local", "tech", "business", "culture",
+                "world", "politics", "national", "local", "tech",
+                "business", "culture",
                 "sports", "faith", "science",
                 "entertainment", "gaming", "fashion",
             )
+        // Sections added by Build 43; a stored set gains them on first
+        // read UNLESS the user had turned National off — that opt-out
+        // was for hard news and carries to both new rows.
+        val SECTIONS_ADDED_WORLD: Set<String> = setOf("world", "politics")
+
+        /**
+         * Stored-set migration, pure for tests. R-02 gain first, then
+         * the World gain: world/politics are added only when the
+         * (R-02-migrated) stored set still has "national" on. Once
+         * either migration flag is set by a toggle write, the stored
+         * set is respected exactly.
+         */
+        fun migratedSectionSet(
+            stored: Set<String>,
+            r02Migrated: Boolean,
+            worldMigrated: Boolean,
+        ): Set<String> {
+            var result = if (r02Migrated) stored else stored + SECTIONS_ADDED_R02
+            if (!worldMigrated && "national" in result) {
+                result = result + SECTIONS_ADDED_WORLD
+            }
+            return result
+        }
+
+        /**
+         * Home visibility for one story section. A section id this
+         * build does not know ALWAYS shows (rendered generically,
+         * with its own strip chip) — an unknown id must never
+         * silently drop stories again (R-02 class, Build 43 rule).
+         * Blank sections show too. Known sections follow the user's
+         * toggles, and the active strip section overrides a toggle.
+         */
+        fun storySectionVisible(
+            section: String,
+            enabled: Set<String>,
+            activeSection: String?,
+        ): Boolean {
+            val sec = section.lowercase()
+            if (sec.isBlank() || sec !in ALL_SECTIONS) return true
+            return sec in enabled || sec == activeSection
+        }
         // Sections added by R-02; a stored set gains exactly these on
         // first read after upgrade — see migratedSections.
         val SECTIONS_ADDED_R02: Set<String> =

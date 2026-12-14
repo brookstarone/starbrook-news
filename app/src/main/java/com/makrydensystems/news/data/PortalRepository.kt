@@ -220,9 +220,19 @@ class PortalRepository(
         settings.setPrefMorning(prefs.morning)
         settings.setPrefEvening(prefs.evening)
         settings.setPrefBreaking(prefs.breaking)
-        val appSections = prefs.sections
-            ?.filter { it in SettingsStore.ALL_SECTIONS }?.toSet()
-            ?: SettingsStore.ALL_SECTIONS
+        val rawSections = prefs.sections
+        val appSections = if (rawSections == null) {
+            SettingsStore.ALL_SECTIONS
+        } else {
+            val known = rawSections.filter { it in SettingsStore.ALL_SECTIONS }.toSet()
+            // Legacy row: national on, neither new id present yet —
+            // hard news stays on under both new rows (Build 43).
+            if ("national" in known && "world" !in known && "politics" !in known) {
+                known + SettingsStore.SECTIONS_ADDED_WORLD
+            } else {
+                known
+            }
+        }
         // Sections are stored locally as the enabled set; a null (all)
         // server value enables every app section.
         for (section in SettingsStore.ALL_SECTIONS) {
@@ -692,7 +702,19 @@ class PortalRepository(
             val agreedNew = SettingsStore.SECTIONS_ADDED_R02.filter { section ->
                 section in localSections
             }.toSet()
-            return agreedOld + agreedNew
+            // Build 43 world/politics: a legacy server row (national
+            // present, neither new id) means hard news on — both new
+            // rows follow the local choice; a legacy row WITHOUT
+            // national was a hard-news opt-out and keeps both off; a
+            // new-era row naming either new id is respected exactly.
+            val agreedWorld = SettingsStore.SECTIONS_ADDED_WORLD.filter { section ->
+                section in localSections && when {
+                    server == null -> true
+                    "world" in server || "politics" in server -> section in server
+                    else -> "national" in server
+                }
+            }.toSet()
+            return agreedOld + agreedNew + agreedWorld
         }
 
         /**

@@ -311,6 +311,10 @@ fun SettingsScreen(
         Spacer(modifier = Modifier.height(12.dp))
         SectionHeader(title = "Sections")
         for ((key, label) in listOf(
+            // Build 43: World + National & Politics lead; "national"
+            // stays toggleable while pre-flip editions carry it.
+            "world" to "World",
+            "politics" to "National & Politics",
             "national" to "National",
             "local" to "Local",
             "tech" to "Tech",

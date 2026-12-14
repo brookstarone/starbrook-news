@@ -23,8 +23,14 @@ class SectionsCoverageTest {
     )
 
     @Test
-    fun `ALL_SECTIONS holds all eleven live sections`() {
-        assertEquals(expectedEleven, SettingsStore.ALL_SECTIONS)
+    fun `ALL_SECTIONS holds the eleven plus world and politics`() {
+        // Build 43: world + politics join; national stays so pre-flip
+        // editions keep rendering until the server flip.
+        assertEquals(
+            expectedEleven + setOf("world", "politics"),
+            SettingsStore.ALL_SECTIONS,
+        )
+        assertEquals(setOf("world", "politics"), SettingsStore.SECTIONS_ADDED_WORLD)
     }
 
     @Test
@@ -35,7 +41,9 @@ class SectionsCoverageTest {
         )
         assertEquals(
             setOf("national", "local", "tech", "business", "culture"),
-            SettingsStore.ALL_SECTIONS - SettingsStore.SECTIONS_ADDED_R02,
+            SettingsStore.ALL_SECTIONS -
+                SettingsStore.SECTIONS_ADDED_R02 -
+                SettingsStore.SECTIONS_ADDED_WORLD,
         )
     }
 
@@ -48,6 +56,15 @@ class SectionsCoverageTest {
         section.storySection ?: if (section.kind == DrawerSectionKind.ALL) "national" else null
     }.toSet()
     assertTrue(drawerSections.containsAll(SettingsStore.ALL_SECTIONS))
+    }
+
+    @Test
+    @Test
+    fun `World and National Politics chips lead the drawer after Top Stories`() {
+        assertEquals("world", DRAWER_SECTIONS[1].storySection)
+        assertEquals("World", DRAWER_SECTIONS[1].label)
+        assertEquals("politics", DRAWER_SECTIONS[2].storySection)
+        assertEquals("National & Politics", DRAWER_SECTIONS[2].label)
     }
 
     @Test

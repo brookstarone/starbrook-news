@@ -16,7 +16,7 @@ import org.junit.Test
  */
 class PortalRepositoryTest {
 
-    private val allEleven = SettingsStore.ALL_SECTIONS
+    private val allEleven = SettingsStore.ALL_SECTIONS // thirteen since Build 43
     private val staleFive = listOf("national", "local", "tech", "business", "culture")
 
     @Test
@@ -71,7 +71,7 @@ class PortalRepositoryTest {
         val encoded = PortalRepository.encodeSectionsForPush(merged, listOf("podcasts"))
         assertTrue(encoded != null && encoded.contains("podcasts"))
         assertTrue(encoded != null && encoded.containsAll(allEleven))
-        assertEquals(12, encoded!!.size)
+        assertEquals(allEleven.size + 1, encoded!!.size)
     }
 
     @Test
@@ -82,13 +82,44 @@ class PortalRepositoryTest {
     }
 
     @Test
+    fun `legacy server national on gains world and politics`() {
+        val merged = PortalRepository.mergeNewsroomSections(staleFive, allEleven)
+        assertTrue(merged.containsAll(setOf("world", "politics")))
+    }
+
+    @Test
+    fun `legacy server national off keeps world and politics off`() {
+        val server = listOf("local", "tech", "business", "culture")
+        val merged = PortalRepository.mergeNewsroomSections(server, allEleven)
+        assertFalse(merged.contains("world"))
+        assertFalse(merged.contains("politics"))
+    }
+
+    @Test
+    fun `new era server row is respected exactly for world politics`() {
+        val server = listOf("world", "local", "tech")
+        val merged = PortalRepository.mergeNewsroomSections(server, allEleven)
+        assertTrue(merged.contains("world"))
+        assertFalse(merged.contains("politics"))
+    }
+
+    @Test
+    fun `local world off stays off against legacy server row`() {
+        val local = allEleven - "world"
+        val merged = PortalRepository.mergeNewsroomSections(staleFive, local)
+        assertFalse(merged.contains("world"))
+        assertTrue(merged.contains("politics"))
+    }
+
+    @Test
     fun `partial merged set encodes as an explicit list in ALL_SECTIONS order`() {
         val merged = allEleven - "fashion" - "culture"
         val encoded = PortalRepository.encodeSectionsForPush(merged, emptyList())
         assertEquals(
             listOf(
-                "national", "local", "tech", "business",
-                "sports", "faith", "science", "entertainment", "gaming",
+                "world", "politics", "national", "local", "tech",
+                "business", "sports", "faith", "science",
+                "entertainment", "gaming",
             ),
             encoded,
         )

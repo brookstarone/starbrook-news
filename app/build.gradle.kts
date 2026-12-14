@@ -36,7 +36,11 @@ android {
         applicationId = "com.makrydensystems.news"
         minSdk = 26
         targetSdk = 34
-        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
+        // Build 43 floor: never below 85 (Build 42 shipped vc84), so
+        // a local build or a restarted CI run_number still installs
+        // as an update. CI passes -PappVersionCode=<run_number>.
+        versionCode = ((project.findProperty("appVersionCode") as String?)
+            ?.toIntOrNull() ?: 85).coerceAtLeast(85)
         // In-app updater (Build #25): the app compares this code against
         // the update manifest's versionCode, so it MUST increase with
         // every build. CI passes -PappVersionCode=${{ github.run_number }}

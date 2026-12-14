@@ -185,9 +185,10 @@ private class HomeViewModel(
                 (selected.kind == DrawerSectionKind.STORIES ||
                     selected.kind == DrawerSectionKind.MARKETS)
             ) selected.storySection else null
+            // Build 43: unknown section ids always pass (generic
+            // render + dynamic chip) — never silently dropped.
             load.stories.filter { story ->
-                val section = story.section.lowercase()
-                section in enabled || (active != null && section == active)
+                SettingsStore.storySectionVisible(story.section, enabled, active)
             }
         }
         .asFeedState()
@@ -429,6 +430,9 @@ fun HomeScreen(
             // active section is the gold chip. One item in the list, so
             // videoHeaderIndex below is untouched.
             SectionStrip(
+                sections = drawerSectionsFor(
+                    (storiesState as? FeedState.Data)?.value.orEmpty(),
+                ),
                 selected = stripSelected,
                 onSelect = ::onSectionSelect,
                 modifier = Modifier.padding(top = 12.dp),
@@ -902,6 +906,10 @@ data class DrawerSection(
 
 val DRAWER_SECTIONS: List<DrawerSection> = listOf(
     DrawerSection("Top Stories", DrawerSectionKind.ALL),
+    // Build 43: hard-news rows right after Top Stories, before
+    // Culture/Sports (web row order).
+    DrawerSection("World", DrawerSectionKind.STORIES, "world"),
+    DrawerSection("National & Politics", DrawerSectionKind.STORIES, "politics"),
     DrawerSection("Business", DrawerSectionKind.MARKETS, "business"),
     DrawerSection("Weather", DrawerSectionKind.WEATHER),
     DrawerSection("Video", DrawerSectionKind.VIDEO),
@@ -916,8 +924,32 @@ val DRAWER_SECTIONS: List<DrawerSection> = listOf(
     DrawerSection("Fashion", DrawerSectionKind.STORIES, "fashion"),
 )
 
+/**
+ * Strip chips for the stories on screen: the fixed drawer plus a
+ * generic chip for every section id this build does not know, in
+ * first-seen order. Unknown sections render and stay browsable —
+ * they are never silently dropped (Build 43 rule).
+ */
+internal fun drawerSectionsFor(stories: List<Story>): List<DrawerSection> {
+    val known = DRAWER_SECTIONS.mapNotNull { it.storySection }.toSet() +
+        SettingsStore.ALL_SECTIONS
+    val extras = stories.map { it.section.lowercase() }
+        .filter { it.isNotBlank() && it !in known }
+        .distinct()
+        .map { sec ->
+            DrawerSection(
+                label = sec.replace('-', ' ').replace('_', ' ')
+                    .replaceFirstChar { it.uppercaseChar() },
+                kind = DrawerSectionKind.STORIES,
+                storySection = sec,
+            )
+        }
+    return DRAWER_SECTIONS + extras
+}
+
 @Composable
 private fun SectionStrip(
+    sections: List<DrawerSection>,
     selected: DrawerSection,
     onSelect: (DrawerSection) -> Unit,
     modifier: Modifier = Modifier,
@@ -926,7 +958,7 @@ private fun SectionStrip(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(StarBrookSpacing.chip),
     ) {
-        items(DRAWER_SECTIONS) { section ->
+        items(sections) { section ->
             val isSelected = section == selected
             Surface(
                 modifier = Modifier
