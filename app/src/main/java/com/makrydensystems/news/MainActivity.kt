@@ -12,6 +12,9 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -248,6 +251,13 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
                     // It sits in the bar's empty middle slot; the tab
                     // icons sit one slot either side of centre, the star
                     // is 56dp wide, so no tab icon or label is covered.
+                    // Dock glitch (Build 44): the old fixed -14dp lift
+                    // ignored the navigation-bar inset, so the star sat
+                    // low over the gesture/3-button area and off centre
+                    // from the tab icons. Centre it in the 80dp tab
+                    // area: (80-56)/2 = 12dp above the inset.
+                    val navInset = WindowInsets.navigationBars
+                        .asPaddingValues().calculateBottomPadding()
                     PortalStarButton(
                         onClick = {
                             dismissPortalHint()
@@ -255,14 +265,14 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
                         },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .offset(y = (-14).dp),
+                            .offset(y = -(12.dp + navInset)),
                     )
                     if (showPortalHint) {
                         PortalCoachMark(
                             onDismiss = { dismissPortalHint() },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .offset(y = (-84).dp)
+                                .offset(y = -(84.dp + navInset))
                                 .padding(horizontal = 16.dp),
                         )
                     }
@@ -407,6 +417,7 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
                     link = entry.arguments?.getString("link").orEmpty(),
                     title = entry.arguments?.getString("title").orEmpty(),
                     onBack = { navController.popBackStack() },
+                    signedIn = isSignedIn,
                 )
             }
             composable(

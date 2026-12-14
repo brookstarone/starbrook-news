@@ -167,14 +167,22 @@ object NewsLinks {
     }
 
     /**
-     * Canonical URL for the Shelf url_hash: [canonicalNewsLink] first
-     * (both news domains collapse to one form), then tracking params
-     * stripped (utm_*, fbclid, gclid, mc_*, _ga, _gl), fragment
-     * dropped. For an old-domain link with no tracking params this
-     * is the link itself, so pre-migration hashes are unchanged.
+     * Canonical URL for the Shelf url_hash: &amp; decoded,
+     * [canonicalNewsLink] (both news domains collapse to one form),
+     * then tracking params stripped (utm_*, fbclid, gclid, mc_*,
+     * _ga, _gl), fragment dropped. For an old-domain link with no
+     * tracking params this is the link itself, so pre-migration
+     * hashes are unchanged.
      */
     fun canonicalShelfUrl(url: String): String {
-        val noFragment = canonicalNewsLink(url).substringBefore("#")
+        // Lane B (2026-12-14): decode HTML-escaped separators first.
+        // The AP Taiwan URL arrived as "...?utm_source=flipboard&amp;
+        // utm_content=..." — the second key parsed as "amp;utm_content",
+        // survived tracking-strip, and hashed differently from the
+        // web's raw-URL hash: the same story sat in shelf_items twice.
+        // Must stay byte-identical to canonicalShelfUrl in the web JS.
+        val decoded = url.trim().replace("&amp;", "&", ignoreCase = true)
+        val noFragment = canonicalNewsLink(decoded).substringBefore("#")
         val base = noFragment.substringBefore("?")
         val query = noFragment.substringAfter("?", "")
         if (query.isBlank()) return base

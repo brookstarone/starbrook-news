@@ -8,6 +8,9 @@ import com.makrydensystems.news.data.model.SavedStoryEntity
 import com.makrydensystems.news.data.model.Story
 import com.makrydensystems.news.data.model.isPlausibleStoryPublished
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -36,6 +39,7 @@ private const val EDITIONS_BASE = "news-editions/"
 private const val NEWS_USER_AGENT = "StarBrookNews/1.0 (Android)"
 private const val BREAKING_FRESH_MS = 6L * 60 * 60 * 1000 // web rule: 6 hours from detectedAt
 private const val LATEST_FRESH_MS = 2L * 60 * 60 * 1000 // web rule: 2 hours from builtAt
+private const val PREFETCH_LIMIT = 8 // top stories warmed for instant article open (Build 44)
 private const val EDITION_STALE_MS = 18L * 60 * 60 * 1000 // an edition file older than this counts as "not built yet" for its slot (see isCurrentEdition)
 // Background refresh intervals while a Home flow is collected (app
 // open on News). R-20 (2026-11-25): these loops run regardless of the
@@ -100,6 +104,15 @@ interface NewsRepository {
 
     /** Full article body via the story-body-extract function (public, no auth). */
     suspend fun extractBody(articleUrl: String): ExtractResult
+
+    /**
+     * Warm the extracted-body cache for stories the reader is looking
+     * at (Build 44): Home passes its top stories so the tap opens the
+     * full text instantly instead of waiting on extraction. Best-effort
+     * and bounded by the implementation; failures are silent — the tap
+     * path extracts (or honestly fails) exactly as before.
+     */
+    suspend fun prefetchArticleBodies(articleUrls: List<String>)
 }
 
 /** One edition load: the stories Home shows plus which file they actually came from (see [NewsRepository.editionsFlow]). */
@@ -277,6 +290,11 @@ class NewsRepositoryImpl(
     // literal here: the key is public in the portal JS but it still
     // belongs in env, not in source.
     private val anonKey: String? = null,
+    // Lane B: fired after a save (link = null -> full sync) or an
+    // unsave (link = the removed story -> tombstone push), wired in
+    // AppContainer to PortalRepository. Null in tests / signed-out
+    // builds: the local save still stands, labeled device-only.
+    private val onShelfChanged: (suspend (String?) -> Unit)? = null,
 ) : NewsRepository {
 
     private val json = Json {
@@ -288,6 +306,17 @@ class NewsRepositoryImpl(
     // Written only on Dispatchers.IO (flows use flowOn(IO); refreshAll
     // runs withContext(IO)); read on the same dispatcher. Process-lifetime
     // only — a cold start refetches, like every other flow here.
+    // Extracted article bodies (Build 44): a reopened or prefetched
+    // story renders its full text with no network wait. See
+    // ArticleBodyCache for why this is memory-only (no Room bump).
+    private val bodyCache = ArticleBodyCache()
+    // In-flight extractions by cache key, so a prefetch and a tap on
+    // the same story share ONE extractor call instead of racing two.
+    private val bodyInFlight = mutableMapOf<String, kotlinx.coroutines.Deferred<ExtractResult>>()
+    private val bodyScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.IO,
+    )
+
     private var originalsCache: List<OriginalStory> = emptyList()
     private val marketsCache = mutableMapOf<String, MarketsData>()
 
@@ -540,7 +569,51 @@ class NewsRepositoryImpl(
         )
     }
 
-    override suspend fun extractBody(articleUrl: String): ExtractResult =
+    override suspend fun extractBody(articleUrl: String): ExtractResult {
+        // Cache first (Build 44): prefetched / reopened stories render
+        // the full text instantly, no skeleton, no network.
+        bodyCache.get(articleUrl)?.let { return ExtractResult.Ok(it) }
+        // Share one in-flight call per story: a Home prefetch and the
+        // reader's tap on the same URL await the same extraction.
+        val key = ArticleBodyCache.key(articleUrl)
+        val deferred = synchronized(bodyInFlight) {
+            bodyInFlight.getOrPut(key) {
+                bodyScope.async {
+                    try {
+                        extractBodyUncached(articleUrl).also { result ->
+                            if (result is ExtractResult.Ok) bodyCache.put(articleUrl, result.body)
+                        }
+                    } finally {
+                        synchronized(bodyInFlight) { bodyInFlight.remove(key) }
+                    }
+                }
+            }
+        }
+        return deferred.await()
+    }
+
+    override suspend fun prefetchArticleBodies(articleUrls: List<String>) {
+        // Bounded: the top of the edition only, two at a time, already
+        // cached / in-flight URLs skipped by extractBody itself. The
+        // extractor is a server call per story — warming the whole
+        // edition on every Home load would burn it for stories nobody
+        // opens.
+        val targets = articleUrls
+            .map { it.trim() }
+            .filter { it.startsWith("http") }
+            .distinctBy { ArticleBodyCache.key(it) }
+            .take(PREFETCH_LIMIT)
+        val gate = kotlinx.coroutines.sync.Semaphore(2)
+        kotlinx.coroutines.coroutineScope {
+            targets.forEach { url ->
+                launch {
+                    gate.withPermit { runCatching { extractBody(url) } }
+                }
+            }
+        }
+    }
+
+    private suspend fun extractBodyUncached(articleUrl: String): ExtractResult =
         withContext(Dispatchers.IO) {
             val payload = json.encodeToString(ExtractRequest.serializer(), ExtractRequest(articleUrl))
             val request = Request.Builder()
@@ -686,7 +759,12 @@ class NewsRepositoryImpl(
     // --- Saved / Shelf (local Room only in v1) ---
 
     override fun savedFlow(): Flow<List<Story>> =
-        db.savedStoryDao().savedStories().map { rows -> rows.map { it.toStory() } }
+        db.savedStoryDao().savedStories().map { rows ->
+            // One story once, even if duplicate rows from the
+            // two-hash era are still in Room (lane B).
+            rows.distinctBy { NewsLinks.canonicalShelfUrl(it.link) }
+                .map { it.toStory() }
+        }
 
     override suspend fun saveStory(story: Story) {
         withContext(Dispatchers.IO) {
@@ -696,6 +774,9 @@ class NewsRepositoryImpl(
             val keyed = story.copy(link = NewsLinks.canonicalNewsLink(story.link))
             db.savedStoryDao().insert(SavedStoryEntity.fromStory(restampImplausiblePublished(keyed)))
         }
+        // Instant Shelf sync when signed in; failure keeps the local
+        // save (device-only until the next sync), never loses it.
+        runCatching { onShelfChanged?.invoke(null) }
     }
 
     /**
@@ -730,6 +811,9 @@ class NewsRepositoryImpl(
 
     override suspend fun unsaveStory(link: String) {
         withContext(Dispatchers.IO) { db.savedStoryDao().deleteByLink(NewsLinks.canonicalNewsLink(link)) }
+        // Tombstone both hash forms so the story cannot resurrect
+        // from a web-written twin row on the next pull.
+        runCatching { onShelfChanged?.invoke(link) }
     }
 
     override fun isSavedFlow(link: String): Flow<Boolean> =

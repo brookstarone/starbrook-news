@@ -345,12 +345,13 @@ class PortalRepository(
      * (user_id, url_hash) target is rejected by Postgres (42P10)
      * because that unique index is partial — see the file header.
      *
-     * NOTE for the coordinator: the card bookmark toggle writes Room
-     * only (NewsRepository.saveStory/unsaveStory). A save made while
-     * signed in syncs on the NEXT syncShelf() call, not instantly —
-     * wiring an instant push needs a hook in NewsRepository, which
-     * this task did not own. Deletes made on another device converge
-     * here via tombstones.
+     * Lane B (2026-12-14): NewsRepository now fires the
+     * onShelfChanged hook after every save/unsave (wired in
+     * AppContainer to syncShelf/pushShelfDelete), so a signed-in
+     * save reaches the Shelf immediately instead of waiting for
+     * the next Portal open. A failed instant sync never loses the
+     * local save — the next syncShelf() converges it. Deletes made
+     * on another device converge here via tombstones.
      */
     suspend fun syncShelf(): ShelfSyncResult = withContext(Dispatchers.IO) {
         val token = auth.validAccessToken() ?: return@withContext ShelfSyncResult.NoSession
@@ -376,15 +377,31 @@ class PortalRepository(
                     listOf(item.urlHash to item, urlHash(item.url) to item)
                 }.toMap()
             val local = db.savedStoryDao().savedStories().first()
-            val localByHash = local.associateBy { urlHash(it.link) }
+            // Lane B: identity is the CANONICAL url, not whichever
+            // hash form a surface happened to write. The old pull
+            // keyed local rows by canonical hash but compared the
+            // remote row's stored (possibly web raw-URL) hash, so a
+            // story saved on both web and phone inserted twice —
+            // and a web tombstone (raw hash) never matched the
+            // local row, so the next push resurrected it.
+            val localByAnyHash = local.flatMap { row ->
+                listOf(urlHash(row.link) to row, rawUrlHash(row.link) to row)
+            }.toMap()
+            val seenCanonical = local.map { canonicalUrl(it.link) }.toMutableSet()
             for (item in remote) {
                 if (item.deleted) {
-                    localByHash[item.urlHash]?.let { db.savedStoryDao().deleteByLink(it.link) }
-                } else if (!localByHash.containsKey(item.urlHash)) {
+                    localByAnyHash[item.urlHash]?.let {
+                        db.savedStoryDao().deleteByLink(it.link)
+                        seenCanonical.remove(canonicalUrl(it.link))
+                    }
+                } else if (seenCanonical.add(canonicalUrl(item.url))) {
+                    // First copy wins; a duplicate server row for the
+                    // same canonical story is shown once, never twice.
                     db.savedStoryDao().insert(item.toEntity())
                 }
             }
-            pulled = remote.count { !it.deleted }
+            pulled = remote.filter { !it.deleted }
+                .distinctBy { canonicalUrl(it.url) }.size
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -455,21 +472,28 @@ class PortalRepository(
         }
     }
 
-    /** Push one tombstone for a locally-unsaved story (best-effort). */
+    /**
+     * Push tombstones for a locally-unsaved story (best-effort).
+     * Both hash forms: a row the old web code wrote carries the
+     * raw-URL hash, an app row the canonical hash — patching only
+     * one left the twin alive to resurrect on the next pull.
+     */
     suspend fun pushShelfDelete(link: String): Boolean = withContext(Dispatchers.IO) {
         val token = auth.validAccessToken() ?: return@withContext false
         val uid = auth.userId()
         if (uid.isBlank()) return@withContext false
-        runCatching {
-            val body = JSONObject().apply { put("deleted", true) }.toString()
-            execute(
-                restRequest(
-                    "PATCH",
-                    "/rest/v1/shelf_items?user_id=eq.$uid&url_hash=eq.${urlHash(link)}",
-                    body, token,
-                ),
-            )
-        }.isSuccess
+        val body = JSONObject().apply { put("deleted", true) }.toString()
+        listOf(urlHash(link), rawUrlHash(link)).distinct().map { hash ->
+            runCatching {
+                execute(
+                    restRequest(
+                        "PATCH",
+                        "/rest/v1/shelf_items?user_id=eq.$uid&url_hash=eq.$hash",
+                        body, token,
+                    ),
+                )
+            }.isSuccess
+        }.all { it }
     }
 
     private suspend fun fetchRemoteShelf(token: String, uid: String): List<RemoteShelfItem> {
@@ -546,6 +570,10 @@ class PortalRepository(
             put("title", row.title)
             put("source_name", row.source)
             put("snippet", row.excerpt ?: JSONObject.NULL)
+            // Photo for the Portal Shelf card (column added
+            // 2026-12-13; 0 of 29 live rows had one because no save
+            // path wrote it).
+            put("image_url", row.image ?: JSONObject.NULL)
             put("published_ms", row.published)
             put("saved_at_ms", row.savedAt)
             put("deleted", false)
@@ -748,9 +776,16 @@ class PortalRepository(
             NewsLinks.canonicalShelfUrl(url)
 
         /** Lowercase hex SHA-1 of the canonical URL (migration spec). */
-        fun urlHash(url: String): String {
+        fun urlHash(url: String): String = sha1Hex(canonicalUrl(url))
+
+        /** Legacy web form: SHA-1 of the raw URL as saved. Rows
+         * written before lane B carry this hash; deletes and
+         * tombstone matching must recognize both forms. */
+        fun rawUrlHash(url: String): String = sha1Hex(url.trim())
+
+        private fun sha1Hex(value: String): String {
             val digest = MessageDigest.getInstance("SHA-1")
-            val bytes = digest.digest(canonicalUrl(url).toByteArray(Charsets.UTF_8))
+            val bytes = digest.digest(value.toByteArray(Charsets.UTF_8))
             return bytes.joinToString("") { "%02x".format(it) }
         }
 
@@ -928,7 +963,11 @@ private data class RemoteShelfItem(
         title = title.ifBlank { url },
         source = source.orEmpty(),
         excerpt = snippet,
-        published = publishedMs,
+        // Pre-Wave-1 web rows stored an age DURATION in
+        // published_ms (27 of 29 live rows, e.g. 1860000 = 31 min).
+        // Anything that is not a plausible epoch falls back to the
+        // save time instead of rendering as a 1970-era date.
+        published = if (publishedMs > 1_000_000_000_000L) publishedMs else savedAtMs,
         section = "national",
         image = null,
         savedAt = savedAtMs,

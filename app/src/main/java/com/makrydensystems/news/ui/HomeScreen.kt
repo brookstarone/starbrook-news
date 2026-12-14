@@ -164,6 +164,26 @@ private class HomeViewModel(
     // Which file the displayed stories actually came from ("morning" |
     // "evening" | "latest"), or null before the first load. Home labels
     // a fallback render from this (R-20).
+    init {
+        // Article prefetch (Build 44): warm extracted bodies for the
+        // top of the edition while the reader scans Home, so a tap
+        // opens full text instantly instead of a ~2s skeleton. The
+        // repository bounds it (top 8, two at a time, cache-skipping);
+        // a re-emit with the same links is a no-op there.
+        viewModelScope.launch {
+            editionLoad.collect { load ->
+                runCatching {
+                    repo.prefetchArticleBodies(
+                        load.stories.mapNotNull { story ->
+                            com.makrydensystems.news.data.NewsLinks
+                                .parseReadLink(story.link).articleUrl ?: story.link
+                        },
+                    )
+                }
+            }
+        }
+    }
+
     val editionSource: StateFlow<String?> = editionLoad
         .map { it.sourceEdition }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -590,6 +610,7 @@ fun HomeScreen(
                             story = first,
                             onClick = { onStoryClick(first) },
                             isSaved = firstSaved,
+                            signedIn = isSignedIn,
                             onBookmarkClick = { onBookmark(first, firstSaved) },
                         )
                     }
@@ -600,6 +621,7 @@ fun HomeScreen(
                             story = story,
                             onClick = { onStoryClick(story) },
                             isSaved = saved,
+                            signedIn = isSignedIn,
                             onBookmarkClick = { onBookmark(story, saved) },
                         )
                     }

@@ -14,12 +14,12 @@ class SettingsStoreTest {
 
     @Test
     fun `signed out with stored ZIP shows no ZIP`() {
-        assertNull(SettingsStore.effectiveZip("73120", signedIn = false))
+        assertNull(SettingsStore.effectiveZip("90210", signedIn = false))
     }
 
     @Test
     fun `signed in with stored ZIP shows the ZIP`() {
-        assertEquals("73120", SettingsStore.effectiveZip("73120", signedIn = true))
+        assertEquals("90210", SettingsStore.effectiveZip("90210", signedIn = true))
     }
 
     @Test

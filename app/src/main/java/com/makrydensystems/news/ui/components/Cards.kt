@@ -223,10 +223,25 @@ private fun BookmarkGlyph(
  * saved-stories flow); this button only renders it and reports taps.
  * Press: ripple + 0.96 scale.
  */
+/**
+ * Honest save label (lane B): signed in, a save lands on your
+ * Shelf (account, every device); signed out it is on this device
+ * only until sign-in. The button must say which — a bare "Saved
+ * to Shelf" while signed out promised an account save that had
+ * not happened.
+ */
+internal fun shelfSaveLabel(isSaved: Boolean, signedIn: Boolean): String = when {
+    isSaved && signedIn -> "Saved to Shelf"
+    isSaved -> "Saved on this device"
+    signedIn -> "Save to Shelf"
+    else -> "Save on this device"
+}
+
 @Composable
 private fun SaveButton(
     isSaved: Boolean,
     onClick: () -> Unit,
+    signedIn: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val press = rememberPressScale()
@@ -248,7 +263,7 @@ private fun SaveButton(
         ) {
             BookmarkGlyph(filled = true, glyphSize = 18.dp, color = StarBrookColors.onGold)
             Text(
-                text = "Saved to Shelf",
+                text = saveButtonLabel(isSaved = true, signedIn = signedIn),
                 style = StarBrookType.label,
                 maxLines = 1,
                 modifier = Modifier.padding(start = 8.dp),
@@ -269,7 +284,7 @@ private fun SaveButton(
         ) {
             BookmarkGlyph(filled = false, glyphSize = 18.dp, color = StarBrookColors.gold)
             Text(
-                text = "Save to Shelf",
+                text = saveButtonLabel(isSaved = false, signedIn = signedIn),
                 style = StarBrookType.label,
                 maxLines = 1,
                 modifier = Modifier.padding(start = 8.dp),
@@ -294,6 +309,10 @@ fun FeaturedCard(
     modifier: Modifier = Modifier,
     isSaved: Boolean = false,
     onBookmarkClick: (() -> Unit)? = null,
+    // Web parity (Build 44): signed-out saves read "Saved on this
+    // device", never an account Shelf claim. Default is the honest
+    // signed-out label; Home passes the real session state.
+    signedIn: Boolean = false,
 ) {
     Surface(
         modifier = modifier
@@ -377,7 +396,7 @@ fun FeaturedCard(
                 )
                 TrustBadge(outletCount = gatedOutletCount(story))
                 if (onBookmarkClick != null) {
-                    SaveButton(isSaved = isSaved, onClick = onBookmarkClick)
+                    SaveButton(isSaved = isSaved, onClick = onBookmarkClick, signedIn = signedIn)
                 }
             }
         }
@@ -404,6 +423,10 @@ fun NewsCard(
     modifier: Modifier = Modifier,
     isSaved: Boolean = false,
     onBookmarkClick: (() -> Unit)? = null,
+    // Web parity (Build 44): signed-out saves read "Saved on this
+    // device", never an account Shelf claim. Default is the honest
+    // signed-out label; Home passes the real session state.
+    signedIn: Boolean = false,
 ) {
     Surface(
         modifier = modifier
@@ -491,7 +514,7 @@ fun NewsCard(
             }
             TrustBadge(outletCount = gatedOutletCount(story))
             if (onBookmarkClick != null) {
-                SaveButton(isSaved = isSaved, onClick = onBookmarkClick)
+                SaveButton(isSaved = isSaved, onClick = onBookmarkClick, signedIn = signedIn)
             }
         }
     }

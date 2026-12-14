@@ -270,8 +270,13 @@ fun StarBrookBottomNav(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(80.dp)
-                    .navigationBarsPadding(),
+                    // Dock glitch (Build 44): navigationBarsPadding AFTER
+                    // height(80.dp) put the system inset INSIDE the
+                    // 80dp, squeezing icon+label into 80-minus-inset
+                    // and clipping labels on 3-button nav. Inset first:
+                    // the bar is 80dp of tabs PLUS the inset below.
+                    .navigationBarsPadding()
+                    .height(80.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 for ((_, destination) in listOf(

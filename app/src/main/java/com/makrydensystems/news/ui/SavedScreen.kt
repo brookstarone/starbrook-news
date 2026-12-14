@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 
 private class SavedViewModel(container: AppContainer) : ViewModel() {
     private val repo = container.newsRepository
+    private val portalRepo = container.portalRepository
 
     val saved = repo.savedFlow()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -65,6 +66,11 @@ private class SavedViewModel(container: AppContainer) : ViewModel() {
             refreshing.value = true
             try {
                 runCatching { repo.refreshAll() }
+                // Lane B: pull-to-refresh on the Shelf also converges
+                // with the account Shelf (it used to refresh only
+                // the edition cache, so web saves never arrived here
+                // until the Portal was opened).
+                runCatching { portalRepo.syncShelf() }
             } finally {
                 refreshing.value = false
             }
@@ -140,7 +146,16 @@ fun SavedScreen(
             if (!signedIn) {
                 item {
                     Text(
-                        text = "Saved on this device only until you sign in.",
+                        text = "Saved on this device only until you sign in. " +
+                            "Sign in and these move to your Shelf on every device.",
+                        style = StarBrookType.caption,
+                        color = StarBrookColors.textSecondary,
+                    )
+                }
+            } else {
+                item {
+                    Text(
+                        text = "Your Shelf — synced to your Makryden account, on every device.",
                         style = StarBrookType.caption,
                         color = StarBrookColors.textSecondary,
                     )
@@ -157,6 +172,33 @@ fun SavedScreen(
                 items(saved, key = { it.link }) { story ->
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         NewsCard(story = story, onClick = { onStoryClick(story) })
+                        // Lane B: older saves from sources StarBrook
+                        // no longer carries (NYT/AP/CNBC…) with no
+                        // stored copy may not open — say so on the
+                        // card instead of listing them as normal
+                        // unread stories that dead-end. A stored
+                        // copy reads offline and says that instead.
+                        // Nothing is auto-deleted; Remove is the
+                        // reader's call.
+                        val hardSource = story.source.trim().lowercase() in
+                            setOf("the new york times", "new york times",
+                                "associated press", "ap", "cnbc",
+                                "bloomberg", "bloomberg markets",
+                                "marketwatch")
+                        if (hardSource && story.body.isNullOrBlank()) {
+                            Text(
+                                text = "Older save — may not open in StarBrook. " +
+                                    "If it won't open, Remove clears it.",
+                                style = StarBrookType.caption,
+                                color = StarBrookColors.textSecondary,
+                            )
+                        } else if (hardSource) {
+                            Text(
+                                text = "Saved copy — reads in StarBrook, even offline.",
+                                style = StarBrookType.caption,
+                                color = StarBrookColors.textSecondary,
+                            )
+                        }
                         // One button system (2026-12-01): the same gold-outline
                         // secondary, full width (the old OutlinedButton was
                         // transparent-container; the system secondary fills

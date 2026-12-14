@@ -84,6 +84,12 @@ class AppContainer(context: Context) {
         database,
         settingsStore,
         StarBrookApi.SUPABASE_ANON_KEY.takeIf { it.isNotBlank() },
+        // Lane B: save -> sync now, unsave -> tombstone now. Signed
+        // out, both are no-ops and the save stays device-only.
+        onShelfChanged = { removedLink ->
+            if (removedLink == null) portalRepository.syncShelf()
+            else portalRepository.pushShelfDelete(removedLink)
+        },
     )
 
     // Live scoreboard (app parity 2026-12-13): /api/scores proxy +

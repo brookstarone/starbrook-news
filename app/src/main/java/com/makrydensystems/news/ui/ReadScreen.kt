@@ -50,6 +50,7 @@ import com.makrydensystems.news.ui.components.LiveStarMark
 import com.makrydensystems.news.ui.components.PortalGoldButton
 import com.makrydensystems.news.ui.components.PortalOutlineButton
 import com.makrydensystems.news.ui.components.SkeletonList
+import com.makrydensystems.news.ui.components.readerSaveButtonLabel
 import com.makrydensystems.news.ui.theme.StarBrookColors
 import com.makrydensystems.news.ui.theme.StarBrookShapes
 import com.makrydensystems.news.ui.theme.StarBrookType
@@ -95,6 +96,15 @@ private sealed interface ReadState {
 }
 
 internal sealed interface BodyState {
+    /**
+     * Headline/excerpt/hero already on screen, full text still being
+     * extracted (Build 44 progressive render). The Dec 14 video sat on
+     * a skeleton for ~2s because NOTHING rendered until extraction
+     * finished, even though the card the reader tapped already carried
+     * the title, excerpt and photo.
+     */
+    data object Loading : BodyState
+
     /** No full body and no article URL to fetch one from — excerpt only. */
     data object None : BodyState
 
@@ -319,7 +329,7 @@ private class ReadViewModel(
 
     private fun resolve(): kotlinx.coroutines.flow.Flow<ReadState> = flow {
         emit(ReadState.Loading)
-        emit(resolveOnce())
+        resolveProgressive { emit(it) }
     }.flowOn(Dispatchers.IO)
 
     /**
@@ -358,17 +368,19 @@ private class ReadViewModel(
      * post-refresh emission. Home's own collection keeps the cache
      * warm while the app is open.
      */
-    private suspend fun resolveOnce(): ReadState {
+    private suspend fun resolveProgressive(emit: suspend (ReadState) -> Unit) {
         val parsed = NewsLinks.parseReadLink(link)
         val articleUrl = parsed.articleUrl
         // Same story, either domain: a cached/saved row keyed by the
         // old-domain link must match a new-domain tap (and reverse).
         val canonicalLink = NewsLinks.canonicalNewsLink(link)
 
+        // One Room read for both editions (Build 44): the old path
+        // collected editionsFlow("morning") then ("evening")
+        // sequentially, and each collect also kicked a network refresh
+        // behind its cache emit — pure latency before first paint.
         val cached = runCatching {
-            val morning = runCatching { repo.editionsFlow("morning").first().stories }.getOrNull().orEmpty()
-            val evening = runCatching { repo.editionsFlow("evening").first().stories }.getOrNull().orEmpty()
-            (morning + evening).firstOrNull { story ->
+            repo.cachedStoriesFlow().first().firstOrNull { story ->
                 story.link == link ||
                     NewsLinks.canonicalNewsLink(story.link) == canonicalLink ||
                     (articleUrl != null &&
@@ -406,12 +418,13 @@ private class ReadViewModel(
         // Originals) — the story link itself is the read page, not the
         // source article, so it must never be offered as "Read at source".
         if (original != null) {
-            return ReadState.Found(
+            emit(ReadState.Found(
                 story = original.story,
                 body = BodyState.Ready(paragraphsOf(original.body)),
                 articleUrl = parsed.articleUrl,
                 byline = original.byline,
-            )
+            ))
+            return
         }
 
         val story = cached ?: saved ?: shortCodeStory
@@ -449,13 +462,30 @@ private class ReadViewModel(
             // directly — live extraction is not attempted first and
             // cannot fail terminally over stored text. Extraction
             // runs only when there is no stored body.
-            return ReadState.Found(
-                story = story,
-                body = bodyForUrlStory(storedBodyParagraphs(story)) {
-                    extract(resolvedArticleUrl)
-                },
-                articleUrl = resolvedArticleUrl,
+            // Progressive render (Build 44): with no stored body the
+            // shell (title/source/hero/excerpt) paints NOW and the
+            // extracted text fills in — never a skeleton while a
+            // known story waits on the network. A cached/prefetched
+            // body resolves extract() instantly, so the second emit
+            // simply replaces Loading in the same frame budget.
+            val stored = storedBodyParagraphs(story)
+            if (stored == null) {
+                emit(
+                    ReadState.Found(
+                        story = story,
+                        body = BodyState.Loading,
+                        articleUrl = resolvedArticleUrl,
+                    ),
+                )
+            }
+            emit(
+                ReadState.Found(
+                    story = story,
+                    body = bodyForUrlStory(stored) { extract(resolvedArticleUrl) },
+                    articleUrl = resolvedArticleUrl,
+                ),
             )
+            return
         }
         if (story != null) {
             // Reader-expand fix (2026-11-28): a cached story whose
@@ -464,19 +494,22 @@ private class ReadViewModel(
             // extraction, no tap needed. Otherwise the old
             // excerpt-only state, unchanged.
             val paragraphs = storedBodyParagraphs(story)
-            return if (paragraphs != null) {
-                ReadState.Found(
-                    story = story,
-                    body = BodyState.Ready(paragraphs),
-                    articleUrl = null,
-                )
-            } else {
-                ReadState.Found(
-                    story = story,
-                    body = BodyState.None,
-                    articleUrl = null,
-                )
-            }
+            emit(
+                if (paragraphs != null) {
+                    ReadState.Found(
+                        story = story,
+                        body = BodyState.Ready(paragraphs),
+                        articleUrl = null,
+                    )
+                } else {
+                    ReadState.Found(
+                        story = story,
+                        body = BodyState.None,
+                        articleUrl = null,
+                    )
+                },
+            )
+            return
         }
         if (resolvedArticleUrl != null) {
             // Outlet fallback (2026-12-01, SoCal flood): the lead may
@@ -486,45 +519,81 @@ private class ReadViewModel(
             // with its own source label and article URL.
             val candidates =
                 listOf(ReadCandidate(resolvedArticleUrl, breakingStory?.source)) + outletCandidates
+            // Progressive shell (Build 44): breaking/live taps carry a
+            // title (and usually an excerpt) in the nav arg / breaking
+            // entry — paint that now, extraction fills the body in.
+            val shell = breakingStory
+                ?: title.takeIf { it.isNotBlank() }?.let {
+                    synthesizedStory(resolvedArticleUrl, "")
+                }
+            if (shell != null) {
+                emit(
+                    ReadState.Found(
+                        story = shell,
+                        body = BodyState.Loading,
+                        articleUrl = resolvedArticleUrl,
+                    ),
+                )
+            }
             val readable = firstReadableCandidate(candidates) { extract(it) }
             if (readable != null) {
-                return foundFromReadable(readable.first, readable.second, breakingStory)
+                emit(foundFromReadable(readable.first, readable.second, breakingStory))
+                return
             }
             if (breakingStory != null) {
                 // All outlets failed and a breaking excerpt exists:
                 // the stored excerpt is shown (Found + Unavailable
                 // renders it) instead of the bare Unavailable state.
-                return ReadState.Found(
-                    story = breakingStory,
-                    body = BodyState.Unavailable,
-                    articleUrl = resolvedArticleUrl,
+                emit(
+                    ReadState.Found(
+                        story = breakingStory,
+                        body = BodyState.Unavailable,
+                        articleUrl = resolvedArticleUrl,
+                    ),
                 )
+                return
             }
-            return ReadState.Unavailable(
-                title = title.ifBlank { hostLabel(resolvedArticleUrl) },
-                articleUrl = resolvedArticleUrl,
-                source = hostLabel(resolvedArticleUrl),
+            emit(
+                ReadState.Unavailable(
+                    title = title.ifBlank { hostLabel(resolvedArticleUrl) },
+                    articleUrl = resolvedArticleUrl,
+                    source = hostLabel(resolvedArticleUrl),
+                ),
             )
+            return
         }
         if (outletCandidates.isNotEmpty()) {
             // No lead article URL (the read link carried no ?u=) but
             // the live entry lists outlets — try them before falling
             // back to the excerpt-only state below.
+            if (breakingStory != null) {
+                emit(
+                    ReadState.Found(
+                        story = breakingStory,
+                        body = BodyState.Loading,
+                        articleUrl = null,
+                    ),
+                )
+            }
             val readable = firstReadableCandidate(outletCandidates) { extract(it) }
             if (readable != null) {
-                return foundFromReadable(readable.first, readable.second, breakingStory)
+                emit(foundFromReadable(readable.first, readable.second, breakingStory))
+                return
             }
         }
         if (breakingStory != null) {
             // No article URL to extract from — the excerpt is the
             // whole story (Found + None renders it).
-            return ReadState.Found(
-                story = breakingStory,
-                body = BodyState.None,
-                articleUrl = null,
+            emit(
+                ReadState.Found(
+                    story = breakingStory,
+                    body = BodyState.None,
+                    articleUrl = null,
+                ),
             )
+            return
         }
-        return ReadState.Missing
+        emit(ReadState.Missing)
     }
 
     private suspend fun extract(articleUrl: String): ExtractResult =
@@ -686,6 +755,9 @@ fun ReadScreen(
     title: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    // Web parity (Build 44): signed-out saves are device saves and
+    // labelled as such; only a signed-in save claims the Shelf.
+    signedIn: Boolean = false,
 ) {
     val vm: ReadViewModel = viewModel(
         factory = viewModelFactory {
@@ -789,6 +861,23 @@ fun ReadScreen(
                 StoryHero(imageUrl = story.image, title = story.title)
                 Spacer(modifier = Modifier.height(16.dp))
                 when (val body = s.body) {
+                    is BodyState.Loading -> {
+                        // Progressive render: excerpt now, full text
+                        // fills in below it when extraction lands.
+                        if (!story.excerpt.isNullOrBlank()) {
+                            Text(
+                                text = story.excerpt,
+                                style = StarBrookType.body,
+                                color = StarBrookColors.textPrimary,
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                        }
+                        Text(
+                            text = "Loading the full story\u2026",
+                            style = StarBrookType.bodySmall,
+                            color = StarBrookColors.textSecondary,
+                        )
+                    }
                     is BodyState.Ready -> {
                         if (body.paragraphs.isEmpty()) {
                             // Stored body was blank: fall back to excerpt.
@@ -870,15 +959,26 @@ fun ReadScreen(
                 // reverses the reader fix's deliberate leave-as-is for
                 // this one control, because the app-wide rule is that a
                 // primary action is never a bare text link.
+                // Lane B: the label names where the story lives —
+                // your Shelf (account) signed in, this device only
+                // signed out. It used to claim the Shelf either way.
                 if (isSaved) {
                     PortalGoldButton(
-                        text = "★ Saved to your Shelf",
+                        text = readerSaveButtonLabel(isSaved = true, signedIn = signedIn),
                         onClick = { scope.launch { vm.toggleSave() } },
                     )
                 } else {
                     PortalOutlineButton(
-                        text = "☆ Save to your Shelf",
+                        text = readerSaveButtonLabel(isSaved = false, signedIn = signedIn),
                         onClick = { scope.launch { vm.toggleSave() } },
+                    )
+                }
+                if (isSaved && !signedIn) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Sign in and it moves to Your Shelf, on every device.",
+                        style = StarBrookType.caption,
+                        color = StarBrookColors.textSecondary,
                     )
                 }
                 Spacer(modifier = Modifier.height(24.dp))

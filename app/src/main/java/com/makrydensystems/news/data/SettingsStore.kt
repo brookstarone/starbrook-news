@@ -26,7 +26,7 @@ private val Context.settingsDataStore: DataStore<Preferences> by preferencesData
 /**
  * Settings (DataStore Preferences). One ZIP key serves BOTH weather and
  * local news — they are the same setting. ZIP defaults to null: no ZIP is
- * ever prefilled (never 73120, never OKC); no ZIP means prompt, no video.
+ * ever prefilled (no home ZIP, no default city); no ZIP means prompt, no video.
  * Notification defaults: breaking on, everything else off.
  */
 class SettingsStore(context: Context) {
