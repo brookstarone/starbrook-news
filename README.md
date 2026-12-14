@@ -2,6 +2,9 @@
 
 Standalone StarBrook News app: News + Weather, native (Kotlin +
 Jetpack Compose). Free, no paywall, no ads, no login to read.
+Build 41 adds the live scoreboard at the top of Sports (same
+`/api/scores` proxy as starbrooknews.com), web-parity search
+ranking, and gated trust badges.
 Dark-first. The live web News page (the Mix) and Weather page are the
 reference — the app must match them or beat them.
 
