@@ -48,3 +48,5 @@ tokens, no passwords, no keystore. The release keystore lives only in
 the coordinator's workdir and the parent's Secure Vault; CI signing
 lands when the parent places the secrets. Never print a secret value
 anywhere.
+
+Build 45: school closings + local by ZIP, trust receipts, My StarBrook follows.
