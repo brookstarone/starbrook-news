@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification small icon: white silhouette of the canonical SBN
+     lockup star + broadcast arcs (sbn-lockup.svg geometry, mapped to
+     24dp). Small icons render as alpha masks, so this must be a
+     single-colour silhouette — never @mipmap/ic_launcher (the full
+     colour emblem collapses to a blob in the status bar). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:pathData="M11.74,3.9 L13.47,10.27 L19.57,12.0 L13.47,13.73 L11.74,20.1 L10.01,13.73 L3.91,12.0 L10.01,10.27 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="0.42" android:strokeLineCap="round" android:pathData="M17.43,3.88 A9.91,9.91 0 0,1 17.43,20.12" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="0.42" android:strokeLineCap="round" android:pathData="M18.47,2.38 A11.74,11.74 0 0,1 18.47,21.62" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="0.42" android:strokeLineCap="round" android:pathData="M19.52,0.89 A13.57,13.57 0 0,1 19.52,23.11" />
+</vector>

@@ -30,10 +30,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.makrydensystems.news.ui.theme.StarBrookColors
@@ -50,8 +47,8 @@ object StarBrookRoutes {
 
 /**
  * The app top bar: the web masthead, native — deep #160F2B, a 3px
- * gold bottom border, the 32px Live Star, the two-tone wordmark
- * (STARBROOK white, NEWS gold), the tagline, and a status row with
+ * gold bottom border, the canonical SBN lockup (same asset as the
+ * web header), the tagline, and a status row with
  * the green pulsing LIVE dot. The star is a visual logo only: the
  * portal front door is a raised gold star button in the BOTTOM BAR
  * (another agent) — never a star button in the masthead.
@@ -82,33 +79,15 @@ fun StarBrookTopBar(
                         .padding(start = 16.dp, end = 16.dp, top = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LiveStarMark(size = 32.dp)
-                    Column(modifier = Modifier.padding(start = 10.dp)) {
-                        Text(
-                            text = buildAnnotatedString {
-                                withStyle(SpanStyle(color = StarBrookColors.textPrimary)) {
-                                    append("STARBROOK ")
-                                }
-                                withStyle(SpanStyle(color = StarBrookColors.gold)) {
-                                    append("NEWS")
-                                }
-                            },
-                            style = StarBrookType.title.copy(
-                                fontSize = 16.sp,
-                                lineHeight = 18.sp,
-                                letterSpacing = 0.5.sp,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "In the moment. In the now.",
-                            style = StarBrookType.label.copy(fontSize = 12.sp),
-                            color = StarBrookColors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    SbnLockup(height = 40.dp)
+                    Text(
+                        text = "In the moment. In the now.",
+                        style = StarBrookType.label.copy(fontSize = 12.sp),
+                        color = StarBrookColors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 12.dp),
+                    )
                 }
                 // Status row (web .live-row): LIVE dot + label, sources
                 // pill, edition chip pinned to the right.
@@ -144,7 +123,7 @@ fun StarBrookTopBar(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LiveStarMark(size = 32.dp)
+                    SbnLockup(height = 28.dp)
                     Text(
                         text = title,
                         style = StarBrookType.title,

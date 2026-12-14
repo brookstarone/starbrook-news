@@ -67,17 +67,27 @@ fun Scoreboard(
     var current by remember(fixedLeagueId) { mutableStateOf(fixedLeagueId ?: "nfl") }
     val cache = remember { mutableStateMapOf<String, ScoresPayload>() }
     var lastOk by remember { mutableLongStateOf(0L) }
+    var loadFailed by remember(current) { mutableStateOf(false) }
+    var retryTick by remember { mutableStateOf(0) }
+    // One LazyColumn item must not carry the whole 14-game slate:
+    // taller than the viewport it reads as truncated (only the live
+    // game visible). Show the first six, expand on tap.
+    var showAll by remember(current) { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
 
-    LaunchedEffect(current) {
+    LaunchedEffect(current, retryTick) {
         while (true) {
             try {
                 val payload = repository.fetch(current)
                 cache[current] = payload
                 lastOk = payload.fetchedAtMs
+                loadFailed = false
             } catch (_: Exception) {
                 // Keep the last good payload; staleness labels it.
+                // With no payload at all this flips the card from
+                // endless Loading to an honest error + Retry.
+                loadFailed = true
             }
             now = System.currentTimeMillis()
             delay(SCORES_REFRESH_MS)
@@ -184,18 +194,67 @@ fun Scoreboard(
                 )
             }
             if (games.isEmpty()) {
-                Text(
-                    text = if (data != null) "No ${scoreLeague(current).label} games today."
-                    else "Loading today's games…",
-                    style = StarBrookType.bodySmall,
-                    color = StarBrookColors.textSecondary,
-                )
+                if (data == null && loadFailed) {
+                    Text(
+                        text = "Couldn't load scores — check your connection. " +
+                            "Retrying automatically.",
+                        style = StarBrookType.bodySmall,
+                        color = StarBrookColors.textSecondary,
+                    )
+                    Surface(
+                        shape = StarBrookShapes.chip,
+                        color = StarBrookColors.surfaceVariant,
+                        border = BorderStroke(
+                            StarBrookBorders.gold, StarBrookColors.border,
+                        ),
+                        modifier = Modifier.clickable { retryTick++ },
+                    ) {
+                        Text(
+                            text = "Retry now",
+                            style = StarBrookType.label,
+                            color = StarBrookColors.textPrimary,
+                            modifier = Modifier.padding(
+                                horizontal = 12.dp, vertical = 8.dp,
+                            ),
+                        )
+                    }
+                } else {
+                    Text(
+                        text = if (data != null)
+                            "No ${scoreLeague(current).label} games today."
+                        else "Loading today's games…",
+                        style = StarBrookType.bodySmall,
+                        color = StarBrookColors.textSecondary,
+                    )
+                }
             } else {
-                for (game in games) {
+                val visibleGames =
+                    if (showAll || intentQuery != null) games else games.take(6)
+                for (game in visibleGames) {
                     GameRow(
                         game = game,
                         expanded = expanded[game.id] == true,
                         onToggle = { expanded[game.id] = expanded[game.id] != true },
+                    )
+                }
+            }
+            if (intentQuery == null && games.size > 6) {
+                Surface(
+                    shape = StarBrookShapes.chip,
+                    color = StarBrookColors.surfaceVariant,
+                    border = BorderStroke(
+                        StarBrookBorders.gold, StarBrookColors.border,
+                    ),
+                    modifier = Modifier.clickable { showAll = !showAll },
+                ) {
+                    Text(
+                        text = if (showAll) "Show fewer games"
+                        else "Show all ${games.size} games",
+                        style = StarBrookType.label,
+                        color = StarBrookColors.textPrimary,
+                        modifier = Modifier.padding(
+                            horizontal = 12.dp, vertical = 8.dp,
+                        ),
                     )
                 }
             }

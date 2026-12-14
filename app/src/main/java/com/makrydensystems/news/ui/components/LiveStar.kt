@@ -30,11 +30,13 @@ import com.makrydensystems.news.R
 internal val StarBrookLiveGreen = Color(0xFF34D399)
 
 /**
- * The Live Star logo, as a static vector (res/drawable/ic_live_star.xml).
+ * The canonical SBN emblem (res/drawable-nodpi/sbn_emblem.png, the
+ * same hash-pinned asset as the web favicon / launcher family —
+ * see gradle/launcher-icon-download.gradle). Brand moments only:
+ * cards, reader, Portal, empty states.
  *
- * STATIC ONLY — never animated, never rotated, never recoloured. The
- * vector is a measurement-faithful trace of the canonical logo PNG
- * from the live News page masthead. It is the brand; it does not move.
+ * STATIC ONLY — never animated, never rotated, never recoloured.
+ * It is the brand; it does not move.
  */
 @Composable
 fun LiveStarMark(
@@ -42,9 +44,27 @@ fun LiveStarMark(
     size: Dp = 32.dp,
 ) {
     Image(
-        painter = painterResource(R.drawable.ic_live_star),
+        painter = painterResource(R.drawable.sbn_emblem),
         contentDescription = "StarBrook News",
         modifier = modifier.size(size),
+    )
+}
+
+/**
+ * The canonical SBN lockup (res/drawable-nodpi/sbn_lockup.png — gold
+ * star + red dot + broadcast arcs + SBN + STARBROOK NEWS), byte-for-
+ * byte the web masthead asset, hash-pinned at build time. Aspect is
+ * 2200x1000 (2.2:1); give it a height and the width follows.
+ */
+@Composable
+fun SbnLockup(
+    modifier: Modifier = Modifier,
+    height: Dp = 40.dp,
+) {
+    Image(
+        painter = painterResource(R.drawable.sbn_lockup),
+        contentDescription = "StarBrook News",
+        modifier = modifier.size(width = height * 2.2f, height = height),
     )
 }
 

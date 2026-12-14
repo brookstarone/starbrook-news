@@ -83,6 +83,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /** Live auto-refresh interval (2026-12-01 UI upgrade): 5 minutes. */
 private const val LIVE_AUTO_REFRESH_MS = 5L * 60 * 1000
@@ -715,25 +717,64 @@ fun HomeScreen(
 }
 
 /**
- * R-19 (2026-11-25): the newest breaking video in the manifest,
- * wherever it sits — NOT only when it is first. After a newer
- * briefing lands, the flash is second, not first, and must still get
- * its top card and banner. Pure (no Android) so unit tests can cover
- * it directly.
+ * Breaking-video freshness (Build 42 video fix): a flash is BREAKING
+ * for 6 hours — the same window breaking.json uses
+ * (BREAKING_FRESH_MS) — then it is just a video in the list. Before
+ * this, the newest flash kept its top card, red BREAKING badge and
+ * UPDATE banner until a newer flash replaced it (Lee Majors flash
+ * from 10:22 AM still shouting at 7:37 PM). The manifest carries no
+ * timestamp, so the start is parsed from the id
+ * ("2026-12-13-breaking-1022", Central); an unparseable id falls
+ * back to "dated today (Central)".
  */
-internal fun newestBreakingVideo(videos: List<BriefingVideo>): BriefingVideo? =
-    videos.firstOrNull { it.isBreaking }
+internal const val BREAKING_VIDEO_FRESH_MS: Long = 6L * 60 * 60 * 1000
 
-/** The newest breaking video the user has not seen yet. The seen id
- * is a single stored id (tapped to play); anything else counts as
- * unseen — so the banner prompts for any unseen flash newer than the
- * last one watched, not just when the manifest's first entry is a
- * flash. A null seen id means nothing has been seen yet. */
+internal fun breakingVideoStartMs(video: BriefingVideo): Long? {
+    val match = Regex("^(\\d{4}-\\d{2}-\\d{2})-breaking-(\\d{2})(\\d{2})")
+        .find(video.id) ?: return null
+    return runCatching {
+        LocalDateTime.parse(
+            "${match.groupValues[1]}T${match.groupValues[2]}:${match.groupValues[3]}:00",
+        ).atZone(ZoneId.of("America/Chicago")).toInstant().toEpochMilli()
+    }.getOrNull()
+}
+
+internal fun isFreshBreakingVideo(
+    video: BriefingVideo,
+    nowMs: Long = System.currentTimeMillis(),
+): Boolean {
+    if (!video.isBreaking) return false
+    val start = breakingVideoStartMs(video)
+    if (start == null) {
+        val today = java.time.Instant.ofEpochMilli(nowMs)
+            .atZone(ZoneId.of("America/Chicago")).toLocalDate().toString()
+        return video.date == today
+    }
+    val age = nowMs - start
+    // 15 min of clock skew either way; older than 6h is not breaking.
+    return age >= -15L * 60 * 1000 && age <= BREAKING_VIDEO_FRESH_MS
+}
+
+/**
+ * R-19 (2026-11-25): the newest FRESH breaking video in the
+ * manifest, wherever it sits — NOT only when it is first. Pure (no
+ * Android) so unit tests can cover it directly.
+ */
+internal fun newestBreakingVideo(
+    videos: List<BriefingVideo>,
+    nowMs: Long = System.currentTimeMillis(),
+): BriefingVideo? =
+    videos.firstOrNull { isFreshBreakingVideo(it, nowMs) }
+
+/** The newest fresh breaking video the user has not seen yet. A stale
+ * unseen flash never prompts — the UPDATE banner is for news, not
+ * archaeology. */
 internal fun newestUnseenBreakingVideo(
     videos: List<BriefingVideo>,
     seenId: String?,
+    nowMs: Long = System.currentTimeMillis(),
 ): BriefingVideo? =
-    videos.firstOrNull { it.isBreaking && it.id != seenId }
+    videos.firstOrNull { it.id != seenId && isFreshBreakingVideo(it, nowMs) }
 
 /**
  * R-45 (2026-11-25): the Home video row — the latest morning +
@@ -743,15 +784,31 @@ internal fun newestUnseenBreakingVideo(
  * video. At most 4 entries, deduped by id. Pure (no Android) so unit
  * tests can cover it directly.
  */
-internal fun selectHomeVideos(videos: List<BriefingVideo>): List<BriefingVideo> {
+internal fun selectHomeVideos(
+    videos: List<BriefingVideo>,
+    nowMs: Long = System.currentTimeMillis(),
+): List<BriefingVideo> {
+    // Date gates (Build 42 video fix): the home row is TODAY's
+    // briefings. Daily briefings may reach back to yesterday (the
+    // evening edition before today's morning lands); business video
+    // is same-day only — Friday's Market Close was still pinned on
+    // Sunday; a flash must still be fresh (see above).
+    val today = java.time.Instant.ofEpochMilli(nowMs)
+        .atZone(ZoneId.of("America/Chicago")).toLocalDate()
+    val yesterday = today.minusDays(1).toString()
+    val todayText = today.toString()
     val morning = videos.firstOrNull {
-        !it.isBreaking && it.edition.equals("morning", ignoreCase = true)
+        !it.isBreaking && it.edition.equals("morning", ignoreCase = true) &&
+            it.date >= yesterday
     }
     val evening = videos.firstOrNull {
-        !it.isBreaking && it.edition.equals("evening", ignoreCase = true)
+        !it.isBreaking && it.edition.equals("evening", ignoreCase = true) &&
+            it.date >= yesterday
     }
-    val flash = videos.firstOrNull { it.isBreaking }
-    val business = videos.firstOrNull { it.isBusinessVideo }
+    val flash = videos.firstOrNull { isFreshBreakingVideo(it, nowMs) }
+    val business = videos.firstOrNull {
+        it.isBusinessVideo && it.date == todayText
+    }
     return listOfNotNull(morning, evening, flash, business).distinctBy { it.id }
 }
 

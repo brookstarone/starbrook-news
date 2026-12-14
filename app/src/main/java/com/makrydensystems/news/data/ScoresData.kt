@@ -8,6 +8,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 
 /**
  * Scoreboard fetching: the StarBrook edge proxy first
@@ -17,7 +18,14 @@ import java.time.Instant
  * Both normalize to [ScoresPayload]. Failures throw; the UI keeps
  * the last good payload and labels it stale, never fake-live.
  */
-class ScoresRepository(private val client: OkHttpClient) {
+class ScoresRepository(client: OkHttpClient) {
+
+    // Bounded per call (Build 42 video fix): a hung proxy/ESPN socket
+    // must fail in seconds so the fallback (or the UI error state)
+    // engages — never an endless "Loading today's games…".
+    private val client: OkHttpClient = client.newBuilder()
+        .callTimeout(12, TimeUnit.SECONDS)
+        .build()
 
     private val json = Json {
         ignoreUnknownKeys = true

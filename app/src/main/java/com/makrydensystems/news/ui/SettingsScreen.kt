@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -60,7 +62,10 @@ private class SettingsViewModel(private val store: SettingsStore) : ViewModel() 
     val edition = store.editionFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "morning")
     val sections = store.sectionsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+        .stateIn(
+            viewModelScope, SharingStarted.WhileSubscribed(5_000),
+            SettingsStore.ALL_SECTIONS,
+        )
     val zip = store.effectiveZipFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val notifyBreaking = store.notifyBreakingFlow
@@ -272,9 +277,37 @@ fun SettingsScreen(
             color = StarBrookColors.textSecondary,
         )
         Spacer(modifier = Modifier.height(12.dp))
-        SectionHeader(title = "Editions")
-        ToggleRow("Morning edition", edition == "morning", onChange = { if (it) vm.setEdition("morning") })
-        ToggleRow("Evening edition", edition == "evening", onChange = { if (it) vm.setEdition("evening") })
+        SectionHeader(title = "Reading edition")
+        Text(
+            text = "Which edition News opens on. This is one choice, " +
+                "not two switches — email and alert choices are below " +
+                "and in the Portal.",
+            style = StarBrookType.bodySmall,
+            color = StarBrookColors.textSecondary,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((value, label) in listOf(
+                "morning" to "Morning", "evening" to "Evening",
+            )) {
+                val selected = edition == value
+                Surface(
+                    shape = StarBrookShapes.chip,
+                    color = if (selected) StarBrookColors.gold
+                    else StarBrookColors.surfaceVariant,
+                    modifier = Modifier.clickable { vm.setEdition(value) },
+                ) {
+                    Text(
+                        text = label,
+                        style = StarBrookType.label,
+                        color = if (selected) StarBrookColors.onGold
+                        else StarBrookColors.textSecondary,
+                        modifier = Modifier.padding(
+                            horizontal = 16.dp, vertical = 10.dp,
+                        ),
+                    )
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(12.dp))
         SectionHeader(title = "Sections")
         for ((key, label) in listOf(
@@ -351,19 +384,19 @@ fun SettingsScreen(
             color = StarBrookColors.textSecondary,
         )
         NotificationToggleRow(
-            label = "Breaking news",
+            label = "Breaking news alerts",
             description = "Breaking news as it happens, even when the app is closed. Tapping it opens the story.",
             checked = notifyBreaking,
             onChange = { applyNotifyToggle(vm::setNotifyBreaking, it) },
         )
         NotificationToggleRow(
-            label = "Morning edition",
+            label = "Morning edition alerts",
             description = "The morning edition, when it is ready after its 7:00 AM build. Tapping it opens News.",
             checked = notifyMorning,
             onChange = { applyNotifyToggle(vm::setNotifyMorning, it) },
         )
         NotificationToggleRow(
-            label = "Evening edition",
+            label = "Evening edition alerts",
             description = "The evening edition, when it is ready after its 4:00 PM build. Tapping it opens News.",
             checked = notifyEvening,
             onChange = { applyNotifyToggle(vm::setNotifyEvening, it) },

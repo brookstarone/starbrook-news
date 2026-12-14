@@ -600,7 +600,8 @@ fun VideoCard(
                         .align(Alignment.BottomEnd)
                         .padding(10.dp),
                     shape = StarBrookShapes.chip,
-                    color = if (video.isBreaking) StarBrookColors.liveRed
+                    color = if (com.makrydensystems.news.ui.isFreshBreakingVideo(video))
+                        StarBrookColors.liveRed
                     else StarBrookColors.background.copy(alpha = 0.8f),
                 ) {
                     Text(
@@ -611,7 +612,9 @@ fun VideoCard(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
-                if (video.isBreaking) {
+                // Red BREAKING chip only while the flash is fresh
+                // (6h) — an old flash keeps its title, not the alarm.
+                if (com.makrydensystems.news.ui.isFreshBreakingVideo(video)) {
                     Surface(
                         modifier = Modifier
                             .align(Alignment.TopStart)

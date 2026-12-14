@@ -29,10 +29,14 @@ class HomeVideoSelectionTest {
         posterUrl = null,
     )
 
+    // 2026-11-25 13:00 America/Chicago.
+    private val nowMs = java.time.LocalDateTime.parse("2026-11-25T13:00:00")
+        .atZone(java.time.ZoneId.of("America/Chicago")).toInstant().toEpochMilli()
+
     // Manifest order, newest first: close, flash, midday, evening, morning.
     private val manifest = listOf(
         video("2026-11-25-close", edition = "business-close"),
-        video("flash-1147", edition = "", isBreaking = true, title = "Flash 11:47"),
+        video("2026-11-25-breaking-1147", edition = "breaking", isBreaking = true, title = "Flash 11:47"),
         video("2026-11-25-midday", edition = "business-midday"),
         video("2026-11-25-evening", edition = "evening"),
         video("2026-11-25-morning", edition = "morning"),
@@ -41,29 +45,34 @@ class HomeVideoSelectionTest {
 
     @Test
     fun `newest breaking video is found behind the business close video`() {
-        assertEquals("flash-1147", newestBreakingVideo(manifest)?.id)
+        assertEquals("2026-11-25-breaking-1147", newestBreakingVideo(manifest, nowMs)?.id)
     }
 
     @Test
     fun `no breaking video means no top card and no banner`() {
         val noFlash = manifest.filter { !it.isBreaking }
-        assertNull(newestBreakingVideo(noFlash))
-        assertNull(newestUnseenBreakingVideo(noFlash, null))
+        assertNull(newestBreakingVideo(noFlash, nowMs))
+        assertNull(newestUnseenBreakingVideo(noFlash, null, nowMs))
     }
 
     @Test
     fun `unseen breaking video prompts until it is seen`() {
-        assertEquals("flash-1147", newestUnseenBreakingVideo(manifest, null)?.id)
-        assertNull(newestUnseenBreakingVideo(manifest, "flash-1147"))
+        assertEquals("2026-11-25-breaking-1147", newestUnseenBreakingVideo(manifest, null, nowMs)?.id)
+        assertNull(newestUnseenBreakingVideo(manifest, "2026-11-25-breaking-1147", nowMs))
     }
 
     @Test
     fun `an older unseen flash still prompts when the newest is seen`() {
         val twoFlashes = listOf(
-            video("flash-new", isBreaking = true),
-            video("flash-old", isBreaking = true),
+            video("2026-11-25-breaking-1200", isBreaking = true),
+            video("2026-11-25-breaking-1100", isBreaking = true),
         )
-        assertEquals("flash-old", newestUnseenBreakingVideo(twoFlashes, "flash-new")?.id)
+        assertEquals(
+            "2026-11-25-breaking-1100",
+            newestUnseenBreakingVideo(
+                twoFlashes, "2026-11-25-breaking-1200", nowMs,
+            )?.id,
+        )
     }
 
     @Test
@@ -72,10 +81,10 @@ class HomeVideoSelectionTest {
             listOf(
                 "2026-11-25-morning",
                 "2026-11-25-evening",
-                "flash-1147",
+                "2026-11-25-breaking-1147",
                 "2026-11-25-close",
             ),
-            selectHomeVideos(manifest).map { it.id },
+            selectHomeVideos(manifest, nowMs).map { it.id },
         )
     }
 
@@ -84,13 +93,50 @@ class HomeVideoSelectionTest {
         val quiet = manifest.filter { it.edition == "morning" || it.edition == "evening" }
         assertEquals(
             listOf("2026-11-25-morning", "2026-11-25-evening"),
-            selectHomeVideos(quiet).map { it.id },
+            selectHomeVideos(quiet, nowMs).map { it.id },
         )
     }
 
     @Test
     fun `home row is empty when there are no videos`() {
-        assertEquals(emptyList<BriefingVideo>(), selectHomeVideos(emptyList()))
+        assertEquals(emptyList<BriefingVideo>(), selectHomeVideos(emptyList(), nowMs))
+    }
+
+    @Test
+    fun `stale flash gets no top card, banner or home slot`() {
+        // Lee Majors case: flash 10:22, checked 19:37 same day (>6h).
+        val eveningMs = java.time.LocalDateTime.parse("2026-11-25T19:37:00")
+            .atZone(java.time.ZoneId.of("America/Chicago"))
+            .toInstant().toEpochMilli()
+        val stale = listOf(
+            video("2026-11-25-breaking-1022", edition = "breaking", isBreaking = true),
+            video("2026-11-25-evening", edition = "evening"),
+        )
+        assertNull(newestBreakingVideo(stale, eveningMs))
+        assertNull(newestUnseenBreakingVideo(stale, null, eveningMs))
+        assertEquals(
+            listOf("2026-11-25-evening"),
+            selectHomeVideos(stale, eveningMs).map { it.id },
+        )
+    }
+
+    @Test
+    fun `friday market close is not pinned on sunday`() {
+        val sundayMs = java.time.LocalDateTime.parse("2026-12-13T19:37:00")
+            .atZone(java.time.ZoneId.of("America/Chicago"))
+            .toInstant().toEpochMilli()
+        val weekend = listOf(
+            video("2026-12-13-evening", date = "2026-12-13", edition = "evening"),
+            video("2026-12-13-morning", date = "2026-12-13", edition = "morning"),
+            video(
+                "2026-12-11-business-close", date = "2026-12-11",
+                edition = "business-close",
+            ),
+        )
+        assertEquals(
+            listOf("2026-12-13-morning", "2026-12-13-evening"),
+            selectHomeVideos(weekend, sundayMs).map { it.id },
+        )
     }
 
     @Test

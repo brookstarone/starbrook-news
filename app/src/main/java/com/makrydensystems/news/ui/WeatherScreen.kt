@@ -71,6 +71,7 @@ import com.makrydensystems.news.data.model.HourlyPeriod
 import com.makrydensystems.news.data.model.RadarFrame
 import com.makrydensystems.news.data.model.WeatherAlert
 import com.makrydensystems.news.data.model.WeatherBundle
+import com.makrydensystems.news.data.model.ZipLocation
 import com.makrydensystems.news.ui.components.EmptyState
 import com.makrydensystems.news.ui.components.ErrorState
 import com.makrydensystems.news.ui.components.PortalGoldButton
@@ -110,11 +111,19 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 // R-46 (2026-11-25): periodic re-fetch while the Weather screen is
 // collected — the forecast refreshes on its own instead of going stale
 // while open. Silent (no indicator); pull-to-refresh is the visible one.
 private const val WEATHER_REFRESH_MS = 45L * 60 * 1000
+
+private data class FreshWeather(
+    val loc: ZipLocation,
+    val bundle: WeatherBundle,
+    val frames: List<RadarFrame>,
+    val videoExists: Boolean,
+)
 
 private sealed interface WeatherState {
     data object NeedZip : WeatherState
@@ -209,7 +218,11 @@ private class WeatherViewModel(
                     val cacheAgeMs = cached?.let {
                         System.currentTimeMillis() - it.fetchedAtMs
                     } ?: Long.MAX_VALUE
-                    if (cached != null && cacheAgeMs < 60L * 60 * 1000) {
+                    // Any-age cache beats a blank skeleton (Build 42
+                    // video fix): an older bundle renders immediately,
+                    // labeled stale, while the fresh load runs behind
+                    // it. The 60-min line now only decides the label.
+                    if (cached != null) {
                         val radarFresh = cacheAgeMs < 30L * 60 * 1000
                         emit(
                             WeatherState.Ready(
@@ -221,11 +234,17 @@ private class WeatherViewModel(
                                 lat = cached.lat,
                                 lon = cached.lon,
                                 radarLoading = !radarFresh,
+                                stale = cacheAgeMs >= 60L * 60 * 1000,
                             ),
                         )
                     }
-                    // Fresh load: geocode first (lat/lon needed), then
-                    // the three independent calls run in parallel.
+                    // Fresh load, bounded (Build 42 video fix): the
+                    // serial geocode -> points -> forecast chain plus
+                    // radar/video had no overall deadline, so one hung
+                    // socket left the skeleton up indefinitely. 25s
+                    // ceiling; on timeout the catch keeps the cached
+                    // Ready (stale) or shows the error state.
+                    val fresh = withTimeoutOrNull(25_000) {
                     val loc = repo.geocodeZip(zip)
                     val today = LocalDate.now(ZoneId.of("America/Chicago")).toString()
                     val (bundle, frames, videoExists) = coroutineScope {
@@ -239,13 +258,16 @@ private class WeatherViewModel(
                         // unavailable state and the forecast stays live.
                         val framesDeferred = async {
                             try {
-                                repo.radarFrames()
+                                withTimeoutOrNull(8_000) { repo.radarFrames() }
+                                    ?: emptyList()
                             } catch (e: Exception) {
                                 emptyList()
                             }
                         }
                         val videoDeferred = async {
-                            repo.weatherVideoExists(zip, today, "midday")
+                            withTimeoutOrNull(6_000) {
+                                repo.weatherVideoExists(zip, today, "midday")
+                            } ?: false
                         }
                         Triple(
                             bundleDeferred.await(),
@@ -253,6 +275,12 @@ private class WeatherViewModel(
                             videoDeferred.await(),
                         )
                     }
+                    FreshWeather(loc, bundle, frames, videoExists)
+                    } ?: throw java.io.IOException("Weather load timed out.")
+                    val loc = fresh.loc
+                    val bundle = fresh.bundle
+                    val frames = fresh.frames
+                    val videoExists = fresh.videoExists
                     emit(
                         WeatherState.Ready(
                             bundle = bundle,
@@ -865,7 +893,7 @@ fun WeatherScreen(
                 // failed, so say so instead of passing it off as fresh.
                 if (s.stale) {
                     Text(
-                        text = "Couldn't refresh — showing the last forecast for ${s.placeName}.",
+                        text = "Showing the last forecast for ${s.placeName} while we refresh.",
                         style = StarBrookType.bodySmall,
                         color = StarBrookColors.textSecondary,
                     )

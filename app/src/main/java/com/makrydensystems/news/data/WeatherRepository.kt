@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -256,8 +257,11 @@ class WeatherRepositoryImpl(
                 val hourlyPeriods = hourlyDeferred.await().properties?.periods.orEmpty()
                 // Alerts are isolated: a failed alerts fetch yields "couldn't
                 // check", never a dead screen — the forecast still renders.
+                // Alerts are non-essential: a HUNG alerts call must
+                // not hold the whole forecast hostage either (the
+                // catch below only isolated failures, not hangs).
                 val alertsResult = try {
-                    alertsDeferred.await()
+                    withTimeoutOrNull(8_000) { alertsDeferred.await() }
                 } catch (e: Exception) {
                     null
                 }

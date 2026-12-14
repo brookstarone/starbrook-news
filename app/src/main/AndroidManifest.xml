@@ -59,7 +59,7 @@
              its data (the server always sets one — see _shared/fcm.ts). -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
-            android:resource="@mipmap/ic_launcher" />
+            android:resource="@drawable/ic_stat_sbn" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="starbrook_breaking" />

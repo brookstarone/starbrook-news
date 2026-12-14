@@ -1,4 +1,5 @@
-// StarBrook News — build-time launcher-icon download.
+// StarBrook News — build-time brand-asset download (launcher icon +
+// masthead lockup + emblem).
 //
 // The SBN emblem is a raster render (the approved #4 AI image, extracted
 // to transparency as sbn-emblem-v3.png) — it can NEVER be committed to git
@@ -36,6 +37,19 @@ def iconFile = file("$projectDir/src/main/res/drawable/ic_launcher_foreground_sb
 def iconUrl = "https://bamrgsjgvakyucyqtwlg.supabase.co/storage/v1/object/public/news-videos/app-icon/ic_launcher_foreground_sbn.png"
 def iconSha256 = "69913c6034cce1a5e6d66e9a5ec705798ae7e7ea437e50dbfa4ec55b45512f21"
 
+// Canonical SBN lockup (web masthead asset, 2200x1000) and emblem
+// (web favicon asset, 240x240) — same download rule as the launcher
+// icon: raster brand art can never go through the UTF-8-only GitHub
+// connector, so CI fetches the exact pinned files. Verified live
+// 2026-12-13: hosted hashes match the canonical sbn-logos files
+// byte-for-byte. drawable-nodpi: no density scaling of brand art.
+def lockupFile = file("$projectDir/src/main/res/drawable-nodpi/sbn_lockup.png")
+def lockupUrl = "https://bamrgsjgvakyucyqtwlg.supabase.co/storage/v1/object/public/news-videos/og/sbn-lockup.png"
+def lockupSha256 = "f32acd8440230b1b14d16e394364459879fc1016a040f423888ba367ad426bef"
+def emblemFile = file("$projectDir/src/main/res/drawable-nodpi/sbn_emblem.png")
+def emblemUrl = "https://bamrgsjgvakyucyqtwlg.supabase.co/storage/v1/object/public/news-videos/og/sbn-emblem-v3-240.png"
+def emblemSha256 = "a296493e72e2556857f9bc80baa550bd5760052abf401938a472925a64a699e6"
+
 def sha256File(File f) {
     def digest = MessageDigest.getInstance("SHA-256")
     f.withInputStream { stream ->
@@ -50,25 +64,32 @@ def sha256File(File f) {
 
 tasks.register("downloadLauncherIcon") {
     group = "starbrook"
-    description = "Downloads the pinned SBN launcher-icon foreground PNG into res/drawable (SHA-256 verified)."
-    outputs.file(iconFile)
+    description = "Downloads the pinned SBN launcher icon, masthead lockup and emblem PNGs (SHA-256 verified)."
+    outputs.files(iconFile, lockupFile, emblemFile)
 
     doLast {
-        if (iconFile.exists() && sha256File(iconFile) == iconSha256) {
-            logger.lifecycle("StarBrook launcher icon: present and verified.")
-            return
+        def assets = [
+            [file: iconFile, url: iconUrl, sha: iconSha256, label: "launcher icon"],
+            [file: lockupFile, url: lockupUrl, sha: lockupSha256, label: "SBN lockup"],
+            [file: emblemFile, url: emblemUrl, sha: emblemSha256, label: "SBN emblem"],
+        ]
+        assets.each { asset ->
+            if (asset.file.exists() && sha256File(asset.file) == asset.sha) {
+                logger.lifecycle("StarBrook ${asset.label}: present and verified.")
+                return
+            }
+            logger.lifecycle("StarBrook ${asset.label}: downloading …")
+            asset.file.parentFile.mkdirs()
+            new URL(asset.url).withInputStream { input ->
+                asset.file.withOutputStream { output -> output << input }
+            }
+            def actual = sha256File(asset.file)
+            if (actual != asset.sha) {
+                throw new GradleException(
+                    "${asset.label} SHA-256 mismatch: expected ${asset.sha}, got $actual (${asset.file}). " +
+                    "Delete the file and re-run :app:downloadLauncherIcon.")
+            }
+            logger.lifecycle("StarBrook ${asset.label}: downloaded and verified.")
         }
-        logger.lifecycle("StarBrook launcher icon: downloading …")
-        iconFile.parentFile.mkdirs()
-        new URL(iconUrl).withInputStream { input ->
-            iconFile.withOutputStream { output -> output << input }
-        }
-        def actual = sha256File(iconFile)
-        if (actual != iconSha256) {
-            throw new GradleException(
-                "Launcher icon SHA-256 mismatch: expected $iconSha256, got $actual ($iconFile). " +
-                "Delete the file and re-run :app:downloadLauncherIcon.")
-        }
-        logger.lifecycle("StarBrook launcher icon: downloaded and verified.")
     }
 }

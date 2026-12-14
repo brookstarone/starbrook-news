@@ -350,8 +350,21 @@ class PortalRepository(
         // --- Pull (best-effort: a failed pull must not block the push) ---
         var pulled = 0
         var pullFailed = false
+        // Server rows by BOTH hash forms (Build 42 video fix): the web
+        // Shelf writes id=crypto.randomUUID() and url_hash=SHA-1(raw
+        // url); the app writes a deterministic id and the canonical
+        // hash. Pushing a pulled web row back under the app id with
+        // the same url_hash violates the partial unique index
+        // (user_id,url_hash) WHERE deleted=false -> 23505 on EVERY
+        // sync -> permanent "Some saves didn't sync". Existing rows
+        // are now recognised and skipped/PATCHed by their real id.
+        var remoteByHash: Map<String, RemoteShelfItem> = emptyMap()
         try {
             val remote = fetchRemoteShelf(token, uid)
+            remoteByHash = remote.filter { !it.deleted }
+                .flatMap { item ->
+                    listOf(item.urlHash to item, urlHash(item.url) to item)
+                }.toMap()
             val local = db.savedStoryDao().savedStories().first()
             val localByHash = local.associateBy { urlHash(it.link) }
             for (item in remote) {
@@ -376,17 +389,51 @@ class PortalRepository(
         val refreshedLocal = db.savedStoryDao().savedStories().first()
         for (row in refreshedLocal) {
             try {
-                val body = shelfUpsertBody(uid, deviceId, row)
-                val request = restRequest(
-                    "POST",
-                    "/rest/v1/shelf_items?on_conflict=$SHELF_UPSERT_ON_CONFLICT",
-                    body, token,
-                    prefer = "resolution=merge-duplicates,return=minimal",
-                )
-                execute(request)
+                val existing = remoteByHash[urlHash(row.link)]
+                if (existing != null &&
+                    existing.title == row.title &&
+                    canonicalUrl(existing.url) == canonicalUrl(row.link)
+                ) {
+                    // Already on the server (often pulled from the web
+                    // Shelf seconds ago) — no request, no 23505.
+                    pushed++
+                    continue
+                }
+                if (existing != null && existing.id.isNotBlank()) {
+                    // Same story, server row under a web-minted id:
+                    // update THAT row, never insert a second one.
+                    val body = shelfUpsertBody(uid, deviceId, row, existing.id)
+                    execute(
+                        restRequest(
+                            "PATCH",
+                            "/rest/v1/shelf_items?id=eq.${existing.id}",
+                            body, token,
+                            prefer = "return=minimal",
+                        ),
+                    )
+                } else {
+                    val body = shelfUpsertBody(uid, deviceId, row)
+                    execute(
+                        restRequest(
+                            "POST",
+                            "/rest/v1/shelf_items?on_conflict=$SHELF_UPSERT_ON_CONFLICT",
+                            body, token,
+                            prefer = "resolution=merge-duplicates,return=minimal",
+                        ),
+                    )
+                }
                 pushed++
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: PortalApiException) {
+                // 23505 = the (user_id,url_hash) row already exists
+                // (pull failed or raced a web save). That IS synced.
+                if (e.code == "23505") {
+                    pushed++
+                } else {
+                    failed++
+                    logShelfFailure("push", e)
+                }
             } catch (e: Exception) {
                 failed++
                 logShelfFailure("push", e)
@@ -428,7 +475,7 @@ class PortalRepository(
         val live = JSONArray(execute(request))
         val tombRequest = restRequest(
             "GET",
-            "/rest/v1/shelf_items?select=url_hash,deleted" +
+            "/rest/v1/shelf_items?select=id,url_hash,deleted" +
                 "&user_id=eq.$uid&deleted=eq.true&order=saved_at_ms.desc&limit=500",
             null, token,
         )
@@ -437,6 +484,7 @@ class PortalRepository(
         for (i in 0 until live.length()) {
             val o = live.getJSONObject(i)
             items += RemoteShelfItem(
+                id = o.optString("id"),
                 urlHash = o.optString("url_hash"),
                 url = o.optString("url"),
                 title = o.optString("title"),
@@ -450,6 +498,7 @@ class PortalRepository(
         for (i in 0 until tombs.length()) {
             val o = tombs.getJSONObject(i)
             items += RemoteShelfItem(
+                id = o.optString("id"),
                 urlHash = o.optString("url_hash"),
                 url = "", title = "", source = null, snippet = null,
                 publishedMs = 0L, savedAtMs = 0L, deleted = true,
@@ -458,7 +507,12 @@ class PortalRepository(
         return items
     }
 
-    private fun shelfUpsertBody(uid: String, deviceId: String, row: SavedStoryEntity): String =
+    private fun shelfUpsertBody(
+        uid: String,
+        deviceId: String,
+        row: SavedStoryEntity,
+        existingId: String? = null,
+    ): String =
         JSONObject().apply {
             // Deterministic id: the same story always upserts to the same
             // row (a fresh random UUID on every push would churn the PK
@@ -471,7 +525,7 @@ class PortalRepository(
             // row ids are unchanged.
             put(
                 "id",
-                java.util.UUID.nameUUIDFromBytes(
+                existingId ?: java.util.UUID.nameUUIDFromBytes(
                     ("shelf:${canonicalUrl(row.link)}").toByteArray(Charsets.UTF_8),
                 ).toString(),
             )
@@ -491,15 +545,20 @@ class PortalRepository(
 
     // --- Master Room (operators only; data only) ---
 
-    /** Operator status cards. Lenient parse — see the file header. */
+    /** Operator status cards. The live function contract (web
+     * master-room.js) is GET ?action=overview returning
+     * {subscribers,sends,gate,monitor,feedHealth,videos,system} —
+     * NOT POST {action:"status"} (Build 42 video fix: that unknown
+     * action is why the Hub always said "No status to show"). */
     suspend fun masterRoomStatus(): List<MasterRoomStatus> = withContext(Dispatchers.IO) {
         val token = auth.validAccessToken() ?: return@withContext emptyList()
         val email = auth.sessionEmail()
         if (!StarBrookApi.isOperator(email)) return@withContext emptyList()
-        val request = functionRequest(token, """{"action":"status"}""")
-        val data = runCatching { JSONObject(execute(request)) }.getOrNull()
-            ?: return@withContext emptyList()
-        parseStatusCards(data)
+        val data = runCatching {
+            JSONObject(execute(functionGetRequest(token, "overview")))
+        }.getOrNull() ?: return@withContext emptyList()
+        if (data.optBoolean("ok", true) == false) return@withContext emptyList()
+        parseStatusCards(data).ifEmpty { parseOverviewCards(data) }
     }
 
     /** One CADE chat round-trip. Returns CADE's reply text, or null when
@@ -512,8 +571,23 @@ class PortalRepository(
             put("action", "chat")
             put("message", message)
         }.toString()
-        val data = runCatching { JSONObject(execute(functionRequest(token, body))) }.getOrNull()
-            ?: return@withContext null
+        // CADE is an LLM round-trip: the shared 30s read timeout cut
+        // slow replies off as "couldn't reach". 120s call budget, and
+        // a server {ok:false,error} surfaces its own words instead of
+        // a generic dead-end (Build 42 video fix).
+        val chatClient = client.newBuilder()
+            .callTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        val data = JSONObject(execute(functionRequest(token, body), chatClient))
+        if (data.optBoolean("ok", true) == false) {
+            throw PortalApiException(
+                data.optString("error")
+                    .ifBlank { "CADE couldn't answer right now." },
+                status = 200,
+                code = "master_room_error",
+            )
+        }
         parseChatReply(data)
     }
 
@@ -543,6 +617,14 @@ class PortalRepository(
         return builder.build()
     }
 
+    private fun functionGetRequest(token: String, action: String): Request =
+        Request.Builder()
+            .url(SUPABASE_URL + "/functions/v1/master-room?action=$action")
+            .header("apikey", SUPABASE_ANON_KEY)
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+
     private fun functionRequest(token: String, bodyJson: String): Request =
         Request.Builder()
             .url(SUPABASE_URL + "/functions/v1/master-room")
@@ -556,11 +638,11 @@ class PortalRepository(
      * on transport failure and PortalApiException on non-2xx (friendly
      * message; a 401 here means the session died — the caller treats it
      * as signed-out). */
-    private fun execute(request: Request): String {
+    private fun execute(request: Request, useClient: OkHttpClient = client): String {
         val code: Int
         val text: String
         try {
-            client.newCall(request).execute().use { response ->
+            useClient.newCall(request).execute().use { response ->
                 code = response.code
                 text = response.body?.string().orEmpty()
             }
@@ -686,6 +768,75 @@ class PortalRepository(
             return emptyList()
         }
 
+        /** Overview shape -> cards: one card per top-level section
+         * (monitor / feedHealth / videos / system / subscribers /
+         * sends / gate), subtitle = its scalar fields, alert when
+         * the section reports trouble. Unknown sections still render
+         * generically so a server addition never reads as "quiet". */
+        fun parseOverviewCards(data: JSONObject): List<MasterRoomStatus> {
+            val titles = linkedMapOf(
+                "monitor" to "Breaking monitor",
+                "feedHealth" to "Feed health",
+                "videos" to "Videos",
+                "system" to "System",
+                "subscribers" to "Subscribers",
+                "sends" to "Email sends",
+                "gate" to "QC gate",
+            )
+            val cards = mutableListOf<MasterRoomStatus>()
+            val keys = (titles.keys + data.keys().asSequence().toList())
+                .distinct().filter { it != "ok" }
+            for (key in keys) {
+                val section = data.opt(key) ?: continue
+                if (section == JSONObject.NULL) continue
+                val scalars = mutableListOf<String>()
+                var alert = false
+                fun scan(obj: JSONObject, depth: Int) {
+                    val names = obj.keys()
+                    while (names.hasNext()) {
+                        val name = names.next()
+                        val value = obj.opt(name)
+                        when {
+                            value is Boolean -> {
+                                if (name == "ok" && !value) alert = true
+                                if (depth == 0 && scalars.size < 3) {
+                                    scalars += "$name: ${if (value) "yes" else "no"}"
+                                }
+                            }
+                            value is Number || value is String -> {
+                                val text = value.toString()
+                                if (name == "alert" && text.isNotBlank() &&
+                                    text != "false"
+                                ) alert = true
+                                if (depth == 0 && scalars.size < 3 &&
+                                    text.isNotBlank() && text.length <= 60
+                                ) scalars += "$name: $text"
+                            }
+                            value is JSONArray -> {
+                                if (depth == 0 && scalars.size < 3) {
+                                    scalars += "$name: ${value.length()}"
+                                }
+                            }
+                            value is JSONObject && depth == 0 -> scan(value, 1)
+                        }
+                    }
+                }
+                when (section) {
+                    is JSONObject -> scan(section, 0)
+                    is JSONArray -> scalars += "${section.length()} entries"
+                    else -> scalars += section.toString().take(80)
+                }
+                cards += MasterRoomStatus(
+                    title = titles[key] ?: key.replaceFirstChar { it.uppercase() },
+                    subtitle = scalars.joinToString(" · ")
+                        .ifBlank { "Reporting in." },
+                    statusLabel = if (alert) "Needs attention" else "Live",
+                    statusIsAlert = alert,
+                )
+            }
+            return cards
+        }
+
         /** Lenient chat-reply parse: "reply" / "message" / "text", at
          * the top level or nested under "data" / "result". */
         fun parseChatReply(data: JSONObject): String? {
@@ -737,6 +888,7 @@ internal fun shelfSyncFailureOf(error: Throwable): PortalRepository.ShelfSyncRes
 
 /** One remote shelf row, as pulled from shelf_items. */
 private data class RemoteShelfItem(
+    val id: String = "",
     val urlHash: String,
     val url: String,
     val title: String,

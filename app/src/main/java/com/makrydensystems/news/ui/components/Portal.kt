@@ -6,8 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -338,7 +336,10 @@ private class PortalViewModel(private val container: AppContainer) : ViewModel()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val sections: StateFlow<Set<String>> = store.sectionsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+        .stateIn(
+            viewModelScope, SharingStarted.WhileSubscribed(5_000),
+            SettingsStore.ALL_SECTIONS,
+        )
 
     init {
         viewModelScope.launch {
@@ -535,7 +536,12 @@ private class PortalViewModel(private val container: AppContainer) : ViewModel()
                 timestamp = System.currentTimeMillis(),
             )
             _chatSending.value = true
-            val reply = runCatching { repo.sendCadeMessage(text) }.getOrNull()
+            val reply = runCatching { repo.sendCadeMessage(text) }
+                .getOrElse { e ->
+                    // The server's own words (e.g. CADE not connected)
+                    // beat a generic dead-end.
+                    e.message?.takeIf { it.isNotBlank() }
+                }
             _chatSending.value = false
             _chat.value = _chat.value + ChatMessage(
                 text = reply ?: "Couldn't reach CADE right now. Check your connection and try again.",
@@ -554,7 +560,6 @@ private class PortalViewModel(private val container: AppContainer) : ViewModel()
  * settings, the Master Room (operators only), and "How Saved works".
  * Every path out is listed above the ViewModel.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PortalHubScreen(
     container: AppContainer,
@@ -577,12 +582,8 @@ fun PortalHubScreen(
     val chat by vm.chat.collectAsState()
     val chatSending by vm.chatSending.collectAsState()
     val savedCount by vm.savedCount.collectAsState()
-    val zip by vm.zip.collectAsState()
-    val sections by vm.sections.collectAsState()
     val signedIn = email != null
     val isOperator = StarBrookApi.isOperator(email)
-    var zipInput by remember(zip) { mutableStateOf(zip.orEmpty()) }
-    var zipError by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier
@@ -736,111 +737,32 @@ fun PortalHubScreen(
                         onChange = vm::setSubscribed,
                     )
                     PortalToggleRow(
-                        label = "Morning edition",
+                        label = "Morning edition email",
                         checked = prefs.morning,
                         onChange = vm::setPrefMorning,
                         enabled = prefs.subscribed,
                     )
                     PortalToggleRow(
-                        label = "Evening edition",
+                        label = "Evening edition email",
                         checked = prefs.evening,
                         onChange = vm::setPrefEvening,
                         enabled = prefs.subscribed,
                     )
                     PortalToggleRow(
-                        label = "Breaking news",
+                        label = "Breaking news email",
                         checked = prefs.breaking,
                         onChange = vm::setPrefBreaking,
                         enabled = prefs.subscribed,
                     )
+                    // Sections + ZIP live in Settings only (Build 42
+                    // video fix): the same controls in two places with
+                    // the same labels read as two different settings.
+                    // Portal owns account/email/Shelf/Master Room;
+                    // Settings owns this device.
                     Text(
-                        text = "Sections",
-                        style = StarBrookType.label,
-                        color = StarBrookColors.textSecondary,
-                    )
-                    // FlowRow, not Row: the eleven chips are wider than
-                    // the screen, and a Row squeezes the last one
-                    // ("Fashion") until its letters stack vertically.
-                    // FlowRow wraps the overflow onto a second line and
-                    // every chip keeps the same look.
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        for ((key, label) in listOf(
-                            "national" to "National",
-                            "local" to "Local",
-                            "tech" to "Tech",
-                            "business" to "Business",
-                            "culture" to "Culture",
-                            // R-02 (2026-11-24): the six sections the Hub
-                            // could never toggle — same set as Settings.
-                            "sports" to "Sports",
-                            "faith" to "Faith",
-                            "science" to "Science",
-                            "entertainment" to "Entertainment",
-                            "gaming" to "Gaming",
-                            "fashion" to "Fashion",
-                        )) {
-                            val on = key in sections
-                            Surface(
-                                shape = StarBrookShapes.chip,
-                                color = if (on) StarBrookColors.gold else StarBrookColors.surfaceVariant,
-                                modifier = Modifier.clickable { vm.setSection(key, !on) },
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = StarBrookType.label,
-                                    color = if (on) StarBrookColors.onGold else StarBrookColors.textPrimary,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = "Your ZIP code",
-                        style = StarBrookType.label,
-                        color = StarBrookColors.textSecondary,
-                    )
-                    Text(
-                        text = "One ZIP for local news and weather. No ZIP, no local content — never a default city.",
+                        text = "Sections and your ZIP code live in Settings.",
                         style = StarBrookType.bodySmall,
                         color = StarBrookColors.textSecondary,
-                    )
-                    OutlinedTextField(
-                        value = zipInput,
-                        onValueChange = { zipInput = it.filter { c -> c.isDigit() }.take(5) },
-                        placeholder = { Text("Enter your ZIP code", color = StarBrookColors.textSecondary) },
-                        singleLine = true,
-                        isError = zipError != null,
-                        supportingText = zipError?.let { { Text(it, color = StarBrookColors.liveRed) } },
-                        shape = StarBrookShapes.chip,
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = StarBrookColors.surface,
-                            unfocusedContainerColor = StarBrookColors.surface,
-                            disabledContainerColor = StarBrookColors.surface,
-                            focusedIndicatorColor = StarBrookColors.gold,
-                            unfocusedIndicatorColor = StarBrookColors.border,
-                            errorIndicatorColor = StarBrookColors.liveRed,
-                            focusedTextColor = StarBrookColors.textPrimary,
-                            unfocusedTextColor = StarBrookColors.textPrimary,
-                            cursorColor = StarBrookColors.gold,
-                            focusedPlaceholderColor = StarBrookColors.textSecondary,
-                            unfocusedPlaceholderColor = StarBrookColors.textSecondary,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    PortalOutlineButton(
-                        text = "Save ZIP",
-                        onClick = {
-                            if (zipInput.length == 5) {
-                                zipError = null
-                                vm.setZip(zipInput)
-                            } else {
-                                zipError = "That doesn't look like a ZIP code — 5 digits."
-                            }
-                        },
                     )
                     PortalGoldButton(text = "Save news settings", onClick = vm::savePrefs)
                     if (prefsSavedMessage != null) {
