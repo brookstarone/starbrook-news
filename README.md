@@ -50,3 +50,5 @@ lands when the parent places the secrets. Never print a secret value
 anywhere.
 
 Build 45: school closings + local by ZIP, trust receipts, My StarBrook follows.
+
+CI note: runs 87-88 failed in Build debug APK while the Actions cache service was down; retriggering.
