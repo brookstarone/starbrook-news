@@ -1,6 +1,5 @@
 package com.makrydensystems.news.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,7 +33,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.makrydensystems.news.ui.theme.StarBrookColors
-import com.makrydensystems.news.ui.theme.StarBrookShapes
 import com.makrydensystems.news.ui.theme.StarBrookType
 
 /** Navigation routes, matching CONTRACT.md. */
@@ -47,19 +45,16 @@ object StarBrookRoutes {
 }
 
 /**
- * The app top bar: the web masthead, native — deep #160F2B, a 3px
- * gold bottom border, the canonical SBN lockup (same asset as the
- * web header), the tagline, and a status row with
- * the green pulsing LIVE dot. The star is a visual logo only: the
- * portal front door is a raised gold star button in the BOTTOM BAR
- * (another agent) — never a star button in the masthead.
+ * The app top bar — premium parity with the web masthead
+ * (2026-12-14, Build 46): ONE calm row, the canonical wide lockup
+ * centred at its true 2.2:1 aspect (never cropped, never squeezed),
+ * then one quiet meta line — LIVE dot, sources, edition — as plain
+ * text. No tagline row, no pills, no gold slab border: a 1dp
+ * hairline under the masthead, exactly like web premium .topbar.
  *
- * On the home screen ([title] == "StarBrook News") the full masthead
- * renders. Inner screens get the same deep bar + gold border with
- * their own title. [editionLabel] (e.g. "Morning Edition") and
- * [sourcesLabel] (e.g. "29 sources") fill the status-row pills when
- * the caller knows them; MainActivity does not pass them yet, so the
- * pills stay hidden until the caller is wired.
+ * Inner screens keep the same calm: lockup left, serif title beside
+ * it, hairline under. [editionLabel] / [sourcesLabel] fill the meta
+ * line when the caller knows them; absent values simply omit.
  */
 @Composable
 fun StarBrookTopBar(
@@ -70,96 +65,76 @@ fun StarBrookTopBar(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = StarBrookColors.surfaceVariant,
+        color = StarBrookColors.background,
     ) {
         Column {
             if (title == "StarBrook News") {
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(top = 10.dp, bottom = 2.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    SbnLockup(height = 40.dp)
-                    Text(
-                        text = "In the moment. In the now.",
-                        style = StarBrookType.label.copy(fontSize = 12.sp),
-                        color = StarBrookColors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 12.dp),
-                    )
+                    SbnLockup(height = 38.dp)
                 }
-                // Status row (web .live-row): LIVE dot + label, sources
-                // pill, edition chip pinned to the right.
+                // Quiet meta line (web premium .live-row): plain text,
+                // no pills. Edition pinned right in gold.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
+                        .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    LiveDot(size = 8.dp)
+                    LiveDot(size = 6.dp)
                     Text(
                         text = "LIVE",
                         style = StarBrookType.label.copy(
                             fontSize = 11.sp,
                             letterSpacing = 0.9.sp,
                         ),
-                        color = StarBrookLiveGreen,
+                        color = StarBrookColors.textSecondary,
                         maxLines = 1,
                     )
                     if (sourcesLabel != null) {
-                        MastheadPill(text = sourcesLabel)
+                        Text(
+                            text = "· $sourcesLabel",
+                            style = StarBrookType.caption,
+                            color = StarBrookColors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     if (editionLabel != null) {
                         Spacer(modifier = Modifier.weight(1f))
-                        MastheadPill(text = editionLabel)
+                        Text(
+                            text = editionLabel,
+                            style = StarBrookType.label.copy(fontSize = 11.sp),
+                            color = StarBrookColors.gold,
+                            maxLines = 1,
+                        )
                     }
                 }
             } else {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SbnLockup(height = 28.dp)
+                    SbnLockup(height = 30.dp)
                     Text(
                         text = title,
                         style = StarBrookType.title,
                         color = StarBrookColors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 12.dp),
+                        modifier = Modifier.padding(start = 14.dp),
                     )
                 }
             }
-            HorizontalDivider(color = StarBrookColors.gold, thickness = 3.dp)
+            HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
         }
-    }
-}
-
-/** Gold pill for the masthead status row (web .sourcespill / .edchip):
- * gold text on goldsoft, 1px gold border, fully round. */
-@Composable
-private fun MastheadPill(
-    text: String,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier,
-        shape = StarBrookShapes.chip,
-        color = StarBrookColors.goldsoft,
-        border = BorderStroke(1.dp, StarBrookColors.gold),
-    ) {
-        Text(
-            text = text,
-            style = StarBrookType.label.copy(fontSize = 11.sp),
-            color = StarBrookColors.gold,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
-        )
     }
 }
 
@@ -245,8 +220,8 @@ private val destinations = listOf(
  * from centre. That is the whole alignment rule: symmetric slots,
  * not four tabs squeezed around an overlay.
  *
- * Selected state is unmistakable: gold icon + gold label on a quiet
- * goldsoft pill behind the icon. Unselected tabs are dim, no pill.
+ * Selected state is quiet (premium, Build 46): gold icon + gold
+ * label, no pill behind anything. Unselected tabs are dim.
  * The bar is 80dp tall plus the system navigation-bar inset, so
  * content never sits under the gesture bar or the raised star.
  *
@@ -264,7 +239,7 @@ fun StarBrookBottomNav(
 ) {
     Surface(
         modifier = modifier,
-        color = StarBrookColors.surface,
+        color = StarBrookColors.background,
     ) {
         Column {
             HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
@@ -306,18 +281,7 @@ fun StarBrookBottomNav(
                                     }
                                     .padding(vertical = 8.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .background(
-                                            color = if (selected) StarBrookColors.goldsoft
-                                            else androidx.compose.ui.graphics.Color.Transparent,
-                                            shape = StarBrookShapes.chip,
-                                        )
-                                        .padding(horizontal = 16.dp, vertical = 5.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    StarBrookNavIcon(destination.route, selected)
-                                }
+                                StarBrookNavIcon(destination.route, selected)
                                 Text(
                                     text = destination.label,
                                     style = StarBrookType.caption,

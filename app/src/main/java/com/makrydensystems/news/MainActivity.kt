@@ -270,15 +270,11 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
                             .align(Alignment.BottomCenter)
                             .offset(y = -(12.dp + navInset)),
                     )
-                    if (showPortalHint) {
-                        PortalCoachMark(
-                            onDismiss = { dismissPortalHint() },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .offset(y = -(84.dp + navInset))
-                                .padding(horizontal = 16.dp),
-                        )
-                    }
+                    // Premium (Build 46): no floating coach-mark card
+                    // over the news. The star is labelled "Portal" in
+                    // the bar; the first-run hint is retired with the
+                    // web welcome card. showPortalHint/dismiss remain
+                    // for the persisted flag's sake.
                 }
             }
         },

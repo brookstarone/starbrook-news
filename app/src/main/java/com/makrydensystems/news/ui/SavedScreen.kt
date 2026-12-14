@@ -1,6 +1,8 @@
 package com.makrydensystems.news.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -134,7 +136,7 @@ fun SavedScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
@@ -199,13 +201,15 @@ fun SavedScreen(
                                 color = StarBrookColors.textSecondary,
                             )
                         }
-                        // One button system (2026-12-01): the same gold-outline
-                        // secondary, full width (the old OutlinedButton was
-                        // transparent-container; the system secondary fills
-                        // with surface). Same label, same onClick.
-                        PortalOutlineButton(
+                        // One quiet row action (premium): remove is
+                        // secondary to reading — same label, same tap.
+                        Text(
                             text = "Remove from Shelf",
-                            onClick = { vm.unsave(story.link) },
+                            style = StarBrookType.label.copy(fontSize = 13.sp),
+                            color = StarBrookColors.textSecondary,
+                            modifier = Modifier
+                                .clickable { vm.unsave(story.link) }
+                                .padding(vertical = 10.dp),
                         )
                     }
                 }

@@ -1,6 +1,11 @@
 package com.makrydensystems.news.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -116,14 +121,16 @@ fun Scoreboard(
     if (intentQuery != null && data != null && games.isEmpty()) return
     val anyLive = games.any { it.state == "in" }
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = StarBrookShapes.card,
-        color = StarBrookColors.surface,
-        border = BorderStroke(StarBrookBorders.card, StarBrookColors.border),
-    ) {
+    // Premium scoreboard: gold rule + hairline rows, no boxed panel.
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(StarBrookColors.gold),
+        )
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
@@ -153,7 +160,7 @@ fun Scoreboard(
             if (fixedLeagueId == null) {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(22.dp),
                 ) {
                     for (league in SCORE_LEAGUES) {
                         val known = cache[league.id]
@@ -161,25 +168,30 @@ fun Scoreboard(
                             relevantGames(known.games, now, ::scoreDateMs).isNotEmpty()
                         if (league.id != current && !hasGames) continue
                         val selected = league.id == current
-                        Surface(
-                            shape = StarBrookShapes.chip,
-                            color = if (selected) StarBrookColors.gold
-                            else StarBrookColors.surfaceVariant,
-                            border = BorderStroke(
-                                StarBrookBorders.gold,
-                                if (selected) StarBrookColors.gold else StarBrookColors.border,
-                            ),
-                            modifier = Modifier.clickable {
-                                current = league.id
-                                expanded.clear()
-                            },
+                        Column(
+                            modifier = Modifier
+                                .clickable {
+                                    current = league.id
+                                    expanded.clear()
+                                }
+                                .padding(top = 8.dp),
                         ) {
                             Text(
                                 text = league.label,
-                                style = StarBrookType.label,
-                                color = if (selected) StarBrookColors.onGold
+                                style = StarBrookType.label.copy(fontSize = 14.sp),
+                                color = if (selected) StarBrookColors.gold
                                 else StarBrookColors.textSecondary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                maxLines = 1,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 6.dp)
+                                    .fillMaxWidth()
+                                    .height(2.dp)
+                                    .background(
+                                        if (selected) StarBrookColors.gold
+                                        else androidx.compose.ui.graphics.Color.Transparent,
+                                    ),
                             )
                         }
                     }
@@ -201,23 +213,14 @@ fun Scoreboard(
                         style = StarBrookType.bodySmall,
                         color = StarBrookColors.textSecondary,
                     )
-                    Surface(
-                        shape = StarBrookShapes.chip,
-                        color = StarBrookColors.surfaceVariant,
-                        border = BorderStroke(
-                            StarBrookBorders.gold, StarBrookColors.border,
-                        ),
-                        modifier = Modifier.clickable { retryTick++ },
-                    ) {
-                        Text(
-                            text = "Retry now",
-                            style = StarBrookType.label,
-                            color = StarBrookColors.textPrimary,
-                            modifier = Modifier.padding(
-                                horizontal = 12.dp, vertical = 8.dp,
-                            ),
-                        )
-                    }
+                    Text(
+                        text = "Retry now",
+                        style = StarBrookType.label.copy(fontSize = 13.sp),
+                        color = StarBrookColors.gold,
+                        modifier = Modifier
+                            .clickable { retryTick++ }
+                            .padding(vertical = 10.dp),
+                    )
                 } else {
                     Text(
                         text = if (data != null)
@@ -239,24 +242,15 @@ fun Scoreboard(
                 }
             }
             if (intentQuery == null && games.size > 6) {
-                Surface(
-                    shape = StarBrookShapes.chip,
-                    color = StarBrookColors.surfaceVariant,
-                    border = BorderStroke(
-                        StarBrookBorders.gold, StarBrookColors.border,
-                    ),
-                    modifier = Modifier.clickable { showAll = !showAll },
-                ) {
-                    Text(
-                        text = if (showAll) "Show fewer games"
-                        else "Show all ${games.size} games",
-                        style = StarBrookType.label,
-                        color = StarBrookColors.textPrimary,
-                        modifier = Modifier.padding(
-                            horizontal = 12.dp, vertical = 8.dp,
-                        ),
-                    )
-                }
+                Text(
+                    text = if (showAll) "Show fewer games"
+                    else "Show all ${games.size} games",
+                    style = StarBrookType.label.copy(fontSize = 13.sp),
+                    color = StarBrookColors.gold,
+                    modifier = Modifier
+                        .clickable { showAll = !showAll }
+                        .padding(vertical = 10.dp),
+                )
             }
             Text(
                 text = "Scores from ESPN, refreshed every 45 seconds. " +
@@ -273,11 +267,12 @@ private fun GameRow(game: ScoreGame, expanded: Boolean, onToggle: () -> Unit) {
     val live = game.state == "in"
     val done = game.state == "post"
     val hi = game.teams.maxOfOrNull { it.score.toIntOrNull() ?: 0 } ?: 0
+    Column(modifier = Modifier.fillMaxWidth()) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onToggle)
-            .padding(vertical = 6.dp),
+            .padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -329,7 +324,7 @@ private fun GameRow(game: ScoreGame, expanded: Boolean, onToggle: () -> Unit) {
                 )
                 Text(
                     text = if (game.state == "pre") "–" else team.score,
-                    style = StarBrookType.headline,
+                    style = StarBrookType.title.copy(fontSize = 22.sp),
                     color = if (losing) StarBrookColors.textSecondary
                     else StarBrookColors.textPrimary,
                 )
@@ -356,6 +351,8 @@ private fun GameRow(game: ScoreGame, expanded: Boolean, onToggle: () -> Unit) {
                 )
             }
         }
+    }
+    HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
     }
 }
 

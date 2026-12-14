@@ -159,7 +159,7 @@ fun VideoScreen(
                 .fillMaxSize()
                 .background(StarBrookColors.background)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 20.dp),
         ) {
             Text(
                 text = "‹ Back",

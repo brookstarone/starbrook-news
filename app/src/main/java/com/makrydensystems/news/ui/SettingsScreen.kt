@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -119,21 +121,27 @@ private fun ToggleRow(
     checked: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text = label, style = StarBrookType.body, color = StarBrookColors.textPrimary)
-        Switch(
-            checked = checked,
-            onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = StarBrookColors.onGold,
-                checkedTrackColor = StarBrookColors.gold,
-                uncheckedThumbColor = StarBrookColors.textSecondary,
-                uncheckedTrackColor = StarBrookColors.surfaceVariant,
-            ),
+    // One calm row per action, hairline under (premium).
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = label, style = StarBrookType.body, color = StarBrookColors.textPrimary)
+            Switch(
+                checked = checked,
+                onCheckedChange = onChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = StarBrookColors.onGold,
+                    checkedTrackColor = StarBrookColors.gold,
+                    uncheckedThumbColor = StarBrookColors.textSecondary,
+                    uncheckedTrackColor = StarBrookColors.surfaceVariant,
+                ),
+            )
+        }
+        androidx.compose.material3.HorizontalDivider(
+            color = StarBrookColors.border, thickness = 1.dp,
         )
     }
 }
@@ -267,7 +275,7 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(StarBrookColors.background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Spacer(modifier = Modifier.height(4.dp))
@@ -284,18 +292,10 @@ fun SettingsScreen(
             style = StarBrookType.bodySmall,
             color = StarBrookColors.textSecondary,
         )
-        Surface(
-            shape = StarBrookShapes.chip,
-            color = StarBrookColors.gold,
-            modifier = Modifier.clickable { onOpenMy() },
-        ) {
-            Text(
-                text = "Open My StarBrook",
-                style = StarBrookType.label,
-                color = StarBrookColors.onGold,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            )
-        }
+        com.makrydensystems.news.ui.components.PortalGoldButton(
+            text = "Open My StarBrook",
+            onClick = onOpenMy,
+        )
         Spacer(modifier = Modifier.height(12.dp))
         SectionHeader(title = "Reading edition")
         Text(
@@ -305,25 +305,35 @@ fun SettingsScreen(
             style = StarBrookType.bodySmall,
             color = StarBrookColors.textSecondary,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Quiet edition tabs (premium): gold underline, no pills.
+        Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) {
             for ((value, label) in listOf(
-                "morning" to "Morning", "evening" to "Evening",
+                "morning" to "Morning Edition", "evening" to "Evening Edition",
             )) {
                 val selected = edition == value
-                Surface(
-                    shape = StarBrookShapes.chip,
-                    color = if (selected) StarBrookColors.gold
-                    else StarBrookColors.surfaceVariant,
-                    modifier = Modifier.clickable { vm.setEdition(value) },
+                Column(
+                    modifier = Modifier
+                        .clickable { vm.setEdition(value) }
+                        .padding(top = 10.dp),
                 ) {
                     Text(
                         text = label,
-                        style = StarBrookType.label,
-                        color = if (selected) StarBrookColors.onGold
-                        else StarBrookColors.textSecondary,
-                        modifier = Modifier.padding(
-                            horizontal = 16.dp, vertical = 10.dp,
+                        style = StarBrookType.label.copy(
+                            fontSize = 14.sp,
                         ),
+                        color = if (selected) StarBrookColors.gold
+                        else StarBrookColors.textSecondary,
+                        maxLines = 1,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .background(
+                                if (selected) StarBrookColors.gold
+                                else androidx.compose.ui.graphics.Color.Transparent,
+                            ),
                     )
                 }
             }

@@ -131,11 +131,15 @@ fun BreakingStrip(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (onWatch != null) {
-                        PortalGoldButton(
-                            text = "▶ Watch",
-                            onClick = onWatch,
-                            fillWidth = false,
-                            modifier = Modifier.padding(top = 6.dp),
+                        // Quiet in-flow action on the red band (premium):
+                        // no gold pill shouting over a breaking story.
+                        Text(
+                            text = "▶ Watch the flash",
+                            style = StarBrookType.label.copy(fontSize = 13.sp),
+                            color = StarBrookColors.textPrimary,
+                            modifier = Modifier
+                                .clickable(onClick = onWatch)
+                                .padding(vertical = 10.dp),
                         )
                     }
                 }
@@ -207,7 +211,7 @@ fun LiveNowRow(
             }
             Text(
                 text = item.title,
-                style = StarBrookType.bodySmall,
+                style = StarBrookType.title.copy(fontSize = 17.sp, lineHeight = 23.sp),
                 color = StarBrookColors.textPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -217,11 +221,11 @@ fun LiveNowRow(
 }
 
 /**
- * A section heading with an optional trailing action ("See all").
- * The action is a real gold-outline pill button with a real handler
- * — never decorative, never a plain-text link pretending to be a
- * button. When [onAction] is null, no action renders and the title
- * stands alone.
+ * A section heading — web premium rowhead, native (Build 46): a
+ * 2dp gold rule over a serif heading, generous air above. The
+ * optional trailing action ("Pause", "Check for update") is one
+ * quiet gold text action in the same row — a real 48dp handler,
+ * never a pill. When [onAction] is null the title stands alone.
  */
 @Composable
 fun SectionHeader(
@@ -229,31 +233,37 @@ fun SectionHeader(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            style = StarBrookType.headline,
-            color = StarBrookColors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 18.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(StarBrookColors.gold),
         )
-        if (actionLabel != null && onAction != null) {
-            // One button system (2026-12-01): the same gold-outline
-            // secondary every other trailing action uses, content-sized
-            // (the old OutlinedButton was transparent-container; the
-            // system secondary fills with surface — the same fill as
-            // every other secondary button in the app).
-            PortalOutlineButton(
-                text = actionLabel,
-                onClick = onAction,
-                fillWidth = false,
-                modifier = Modifier.padding(start = 12.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = StarBrookType.headline.copy(fontSize = 25.sp, lineHeight = 30.sp),
+                color = StarBrookColors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            if (actionLabel != null && onAction != null) {
+                Text(
+                    text = actionLabel,
+                    style = StarBrookType.label.copy(fontSize = 13.sp),
+                    color = StarBrookColors.gold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clickable(onClick = onAction)
+                        .padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
+                )
+            }
         }
     }
 }

@@ -8,11 +8,14 @@ import androidx.compose.ui.unit.sp
 import com.makrydensystems.news.R
 
 /**
- * StarBrook type — two families, locked 2026-11-12.
+ * StarBrook type — premium parity with the web (2026-12-14, Build 46).
  *
- * Display / headlines: Liberation Sans Bold. It is the web wordmark's
- * voice — blunt, confident, broadcast. Body / UI: Inter, the most
- * legible screen sans at small sizes.
+ * Display / headlines: Liberation Serif Bold — the native match for
+ * the web premium system's Georgia serif display headlines. The
+ * headline is the design; it reads like a newspaper, not a dashboard.
+ * Body / UI: Inter, the most legible screen sans at small sizes.
+ * Liberation Sans Bold stays bundled for the wordmark-adjacent
+ * moments that already use it directly.
  *
  * Fonts are bundled in res/font (downloaded at build time by
  * gradle/font-download.gradle — never committed as binaries).
@@ -21,6 +24,11 @@ import com.makrydensystems.news.R
  */
 val LiberationSansBold = FontFamily(
     Font(R.font.liberation_sans_bold, FontWeight.Bold),
+)
+
+val LiberationSerif = FontFamily(
+    Font(R.font.liberation_serif_regular, FontWeight.Normal),
+    Font(R.font.liberation_serif_bold, FontWeight.Bold),
 )
 
 val Inter = FontFamily(
@@ -37,28 +45,39 @@ val Inter = FontFamily(
  * maxLines + ellipsis in components, never with fixed heights.
  */
 object StarBrookType {
-    /** Hero / featured lead. Matches the Mix featured lead (27px mobile). */
+    /** Article headline / hero lead. Web premium: clamp(30px,7.6vw,42px). */
     val display = TextStyle(
-        fontFamily = LiberationSansBold,
+        fontFamily = LiberationSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 36.sp,
+        fontSize = 34.sp,
+        lineHeight = 39.sp,
+        letterSpacing = (-0.2).sp,
     )
 
-    /** Card headlines, section leads. */
+    /** Featured lead + section headings. Web premium featured ~30-42px. */
     val headline = TextStyle(
-        fontFamily = LiberationSansBold,
+        fontFamily = LiberationSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 31.sp,
+        fontSize = 27.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.1).sp,
     )
 
-    /** Smaller headlines, read-view subheads, dialog titles. */
+    /** Story-row headlines, subheads, dialog titles. Web card-title 22px. */
     val title = TextStyle(
-        fontFamily = LiberationSansBold,
+        fontFamily = LiberationSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 19.sp,
-        lineHeight = 24.sp,
+        fontSize = 21.sp,
+        lineHeight = 27.sp,
+    )
+
+    /** Kicker / eyebrow: gold, tracked open, uppercase at the call site. */
+    val kicker = TextStyle(
+        fontFamily = Inter,
+        fontWeight = FontWeight.Bold,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 1.4.sp,
     )
 
     /** Article excerpts, read-view paragraphs, chat messages. */
@@ -100,7 +119,7 @@ object StarBrookType {
      * styles for everything else.
      */
     val heroTemp = TextStyle(
-        fontFamily = LiberationSansBold,
+        fontFamily = LiberationSerif,
         fontWeight = FontWeight.Bold,
         fontSize = 56.sp,
         lineHeight = 60.sp,

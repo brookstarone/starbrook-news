@@ -353,7 +353,7 @@ class WeatherRepositoryImpl(
     /**
      * HEAD the per-ZIP weather video. A missing object is NOT an error —
      * Supabase answers HTTP 400 {"statusCode":"404","error":"not_found"}
-     * (verified live for midday-73102-2026-11-19, which does not exist
+     * (verified live for a midday-<zip>-<date> object that does not exist
      * yet). Any non-2xx, including no network, is simply "no video".
      * No ZIP = no video; there is no default ZIP anywhere in this layer.
      */

@@ -2,7 +2,6 @@ package com.makrydensystems.news.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,22 +10,21 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,23 +34,37 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.makrydensystems.news.data.gatedOutletCount
 import com.makrydensystems.news.data.model.BriefingVideo
 import com.makrydensystems.news.data.model.Story
 import com.makrydensystems.news.data.model.isBusinessVideo
-import com.makrydensystems.news.ui.theme.StarBrookBorders
 import com.makrydensystems.news.ui.theme.StarBrookColors
 import com.makrydensystems.news.ui.theme.StarBrookShapes
 import com.makrydensystems.news.ui.theme.StarBrookType
 
 /**
- * Image with a guaranteed fallback. A story image may be null, may 404,
- * or may be a tracking pixel — in every case the card shows the Live
- * Star on a surface, never a blank hole and never a broken-image glyph.
+ * Story rows — premium parity with the web (2026-12-14, Build 46).
+ * Web premium .card: no box, no fill, no radius — a hairline under
+ * each story, serif display headline, gold kicker, generous padding.
+ * The headline is the design. A real photo shows at 12dp radius; a
+ * story with no real photo is a clean text row — NEVER placeholder
+ * art (the old Live-Star fallback box is gone, same as web).
+ * Actions are one calm row: meta left, quiet Save text-button right.
+ * No pills anywhere on a card.
+ */
+
+/**
+ * A real story photo, or nothing. Null/blank URL renders nothing;
+ * a failed load collapses the frame instead of leaving a hole or
+ * placeholder art. While loading, a quiet deep panel reserves the
+ * 16:9 space so text never jumps.
  */
 @Composable
 private fun StoryImage(
@@ -60,52 +72,39 @@ private fun StoryImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
 ) {
+    if (imageUrl.isNullOrBlank()) return
+    var failed by remember(imageUrl) { mutableStateOf(false) }
+    if (failed) return
     Box(
-        modifier = modifier.background(StarBrookColors.surfaceVariant),
-        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .clip(StarBrookShapes.cardImage)
+            .background(StarBrookColors.surfaceVariant),
     ) {
-        // The Live Star is painted FIRST, underneath: it is the
-        // fallback, visible while loading and on error. The image
-        // paints over it when (and only when) it loads.
-        LiveStarMark(size = 40.dp)
-        if (!imageUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize(),
-            )
-        }
-    }
-}
-
-/**
- * The gold "StarBrook Original" pill. Originals are the newsroom's own
- * reporting — the badge is the reader's trust mark, so it is always
- * gold on dark, always the same words, never restyled per screen.
- */
-@Composable
-fun GoldOriginalBadge(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = StarBrookShapes.chip,
-        color = StarBrookColors.gold,
-    ) {
-        Text(
-            text = "StarBrook Original",
-            style = StarBrookType.label,
-            color = StarBrookColors.onGold,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+        AsyncImage(
+            model = imageUrl,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            onError = { failed = true },
+            modifier = Modifier.matchParentSize(),
         )
     }
 }
 
-// ---------------------------------------------------------------------------
-// Card chrome shared by the rebuilt cards (web .card / .pill / .trust).
-// Radii are the shared StarBrookShapes tokens (cardSmall 14dp = the
-// site's --r-lg; cardImage 10dp) — no per-card literals.
-// ---------------------------------------------------------------------------
+/**
+ * The StarBrook Original mark: a gold kicker line, not a pill
+ * (web premium .pill restyle). Originals are the newsroom's own
+ * reporting — always gold, always the same words.
+ */
+@Composable
+fun GoldOriginalBadge(modifier: Modifier = Modifier) {
+    Text(
+        text = "STARBROOK ORIGINAL",
+        style = StarBrookType.kicker,
+        color = StarBrookColors.gold,
+        maxLines = 1,
+        modifier = modifier,
+    )
+}
 
 /**
  * Press feedback for buttons (DESIGN.md §8): 0.96 scale on press,
@@ -131,39 +130,13 @@ internal fun rememberPressScale(): PressScale {
 }
 
 /**
- * The gold-outline source pill (web `.pill`): the story's source in
- * 12px bold gold with a 1px gold border. The pill carries the source,
- * so the meta line below it carries the time only.
- */
-@Composable
-private fun SourcePill(
-    source: String,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier,
-        shape = StarBrookShapes.chip,
-        color = Color.Transparent,
-        border = BorderStroke(StarBrookBorders.gold, StarBrookColors.gold),
-    ) {
-        Text(
-            text = source,
-            style = StarBrookType.label,
-            color = StarBrookColors.gold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-        )
-    }
-}
-
-/**
- * The trust badge (web `.trust`): "Confirmed by N outlets", gold,
- * shown only when 2+ distinct outlets cover the same event — the
- * web Wave 1 rule. A single-source story (and every betting/odds,
- * listicle, opinion or guide headline, whatever its payload `n`
- * claims) carries no badge. [outletCount] must already be gated
- * (BadgeRules.gatedOutletCount); cards compute it from the story.
+ * The trust line (web .trust): "Confirmed by N outlets" as quiet
+ * gold text, shown only when 2+ distinct outlets cover the same
+ * event — the web Wave 1 rule. A single-source story (and every
+ * betting/odds, listicle, opinion or guide headline, whatever its
+ * payload `n` claims) carries no badge. [outletCount] must already
+ * be gated (BadgeRules.gatedOutletCount); cards compute it from
+ * the story. The expandable receipts live in TrustReceipts.
  */
 @Composable
 fun TrustBadge(
@@ -171,20 +144,13 @@ fun TrustBadge(
     modifier: Modifier = Modifier,
 ) {
     if (outletCount < 2) return
-    Surface(
-        modifier = modifier,
-        shape = StarBrookShapes.chip,
+    Text(
+        text = "✓ Confirmed by $outletCount outlets",
+        style = StarBrookType.label,
         color = StarBrookColors.gold,
-        border = BorderStroke(StarBrookBorders.gold, StarBrookColors.gold),
-    ) {
-        Text(
-            text = "Confirmed by $outletCount outlets",
-            style = StarBrookType.label,
-            color = StarBrookColors.onGold,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
-        )
-    }
+        maxLines = 1,
+        modifier = modifier,
+    )
 }
 
 /** A bookmark glyph, drawn — no icon-font dependency. Filled when saved. */
@@ -217,13 +183,6 @@ private fun BookmarkGlyph(
 }
 
 /**
- * The card's bookmark toggle — a real button, 48dp tall, full width.
- * Gold-outline "Save to Shelf" when unsaved; filled gold "Saved to
- * Shelf" when saved. The state lives in the caller (the Room
- * saved-stories flow); this button only renders it and reports taps.
- * Press: ripple + 0.96 scale.
- */
-/**
  * Honest save label (lane B): signed in, a save lands on your
  * Shelf (account, every device); signed out it is on this device
  * only until sign-in. The button must say which — a bare "Saved
@@ -237,6 +196,13 @@ internal fun shelfSaveLabel(isSaved: Boolean, signedIn: Boolean): String = when 
     else -> "Save on this device"
 }
 
+/**
+ * The card's bookmark toggle — one quiet text action in the meta
+ * row (web premium .cardbtns), 48dp touch height, bookmark glyph +
+ * honest label. Gold when saved, dim when not. The state lives in
+ * the caller (the Room saved-stories flow); this only renders it
+ * and reports taps. Press: ripple + 0.96 scale.
+ */
 @Composable
 private fun SaveButton(
     isSaved: Boolean,
@@ -245,62 +211,108 @@ private fun SaveButton(
     modifier: Modifier = Modifier,
 ) {
     val press = rememberPressScale()
-    val buttonModifier = modifier
-        .fillMaxWidth()
-        .height(48.dp)
-        .graphicsLayer(scaleX = press.scale, scaleY = press.scale)
-    if (isSaved) {
-        Button(
-            onClick = onClick,
-            modifier = buttonModifier,
-            interactionSource = press.interactionSource,
-            shape = StarBrookShapes.chip,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = StarBrookColors.gold,
-                contentColor = StarBrookColors.onGold,
-            ),
-            contentPadding = PaddingValues(horizontal = 16.dp),
-        ) {
-            BookmarkGlyph(filled = true, glyphSize = 18.dp, color = StarBrookColors.onGold)
-            Text(
-                text = saveButtonLabel(isSaved = true, signedIn = signedIn),
-                style = StarBrookType.label,
-                maxLines = 1,
-                modifier = Modifier.padding(start = 8.dp),
+    val color = if (isSaved) StarBrookColors.gold else StarBrookColors.textSecondary
+    Row(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .graphicsLayer(scaleX = press.scale, scaleY = press.scale)
+            .clickable(
+                interactionSource = press.interactionSource,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
             )
-        }
-    } else {
-        OutlinedButton(
-            onClick = onClick,
-            modifier = buttonModifier,
-            interactionSource = press.interactionSource,
-            shape = StarBrookShapes.chip,
-            colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = Color.Transparent,
-                contentColor = StarBrookColors.gold,
-            ),
-            border = BorderStroke(StarBrookBorders.gold, StarBrookColors.gold),
-            contentPadding = PaddingValues(horizontal = 16.dp),
-        ) {
-            BookmarkGlyph(filled = false, glyphSize = 18.dp, color = StarBrookColors.gold)
-            Text(
-                text = saveButtonLabel(isSaved = false, signedIn = signedIn),
-                style = StarBrookType.label,
-                maxLines = 1,
-                modifier = Modifier.padding(start = 8.dp),
-            )
+            .semantics {
+                contentDescription = saveButtonLabel(isSaved, signedIn)
+            }
+            .padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        BookmarkGlyph(filled = isSaved, glyphSize = 16.dp, color = color)
+        Text(
+            text = saveButtonLabel(isSaved = isSaved, signedIn = signedIn),
+            style = StarBrookType.label.copy(fontSize = 13.sp),
+            color = color,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Kicker line: Originals own it; otherwise the desk / source. */
+@Composable
+private fun StoryKicker(story: Story, fallback: String) {
+    val text = when {
+        story.isOriginal -> "STARBROOK ORIGINAL"
+        fallback.isNotBlank() -> fallback.uppercase()
+        else -> return
+    }
+    Text(
+        text = text,
+        style = StarBrookType.kicker,
+        color = StarBrookColors.gold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun OriginalByline(story: Story) {
+    if (story.isOriginal && !story.beat.isNullOrBlank()) {
+        Text(
+            text = "Reported by the StarBrook Newsroom — ${story.beat?.replaceFirstChar { it.uppercaseChar() }} Desk. Edited by CADE.",
+            style = StarBrookType.caption,
+            color = StarBrookColors.textSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * The one calm action row under a story: time meta left, Save
+ * right. A missing/implausible timestamp renders no time element —
+ * never "Source · ~2920w ago" (R-41 + the 2026-11-28 guard live in
+ * formatStoryRelativeTime).
+ */
+@Composable
+private fun MetaSaveRow(
+    story: Story,
+    isSaved: Boolean,
+    onBookmarkClick: (() -> Unit)?,
+    signedIn: Boolean,
+) {
+    val time = formatStoryRelativeTime(story.published)
+    if (time.isBlank() && onBookmarkClick == null) return
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = time,
+            style = StarBrookType.caption.copy(fontSize = 13.sp),
+            color = StarBrookColors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (onBookmarkClick != null) {
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                SaveButton(
+                    isSaved = isSaved,
+                    onClick = onBookmarkClick,
+                    signedIn = signedIn,
+                )
+            }
         }
     }
 }
 
 /**
- * The featured lead — the Mix's Top Stories lead, native. Big image,
- * Liberation Sans Bold headline, excerpt, source + time. Long
- * headlines wrap to three lines and ellipsize; nothing may push the
- * meta row off the card. [isSaved] / [onBookmarkClick] wire the
- * bookmark toggle to the caller's saved-stories flow; when
- * [onBookmarkClick] is null no bookmark renders. The trust badge
- * is gated from the story itself (see [TrustBadge]).
+ * The featured lead — web premium .card.featured, native. Real
+ * photo first (with a Photo credit), gold kicker, big serif
+ * headline, deck, trust receipts, one calm meta/save row, hairline
+ * under. No box. Text-only when the story carries no real photo.
  */
 @Composable
 fun FeaturedCard(
@@ -314,107 +326,62 @@ fun FeaturedCard(
     // signed-out label; Home passes the real session state.
     signedIn: Boolean = false,
 ) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = StarBrookShapes.card,
-        color = StarBrookColors.surface,
-        border = BorderStroke(StarBrookBorders.card, StarBrookColors.border),
-    ) {
-        Column {
-            Box {
+    Column(modifier = modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Column(
+            modifier = Modifier.padding(top = 6.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (!story.image.isNullOrBlank()) {
                 StoryImage(
                     imageUrl = story.image,
                     contentDescription = null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .clip(StarBrookShapes.cardTop),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                 )
-                if (story.isOriginal) {
-                    GoldOriginalBadge(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(12.dp),
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                val section = formatSection(story.section)
-                if (section.isNotEmpty()) {
+                if (story.source.isNotBlank()) {
                     Text(
-                        text = section.uppercase(),
-                        style = StarBrookType.label,
-                        color = StarBrookColors.gold,
+                        text = "Photo: ${story.source}",
+                        style = StarBrookType.caption,
+                        color = StarBrookColors.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            StoryKicker(story, formatSection(story.section))
+            Text(
+                text = story.title,
+                style = StarBrookType.headline,
+                color = StarBrookColors.textPrimary,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!story.excerpt.isNullOrBlank()) {
                 Text(
-                    text = story.title,
-                    style = StarBrookType.headline,
-                    color = StarBrookColors.textPrimary,
+                    text = story.excerpt,
+                    style = StarBrookType.body.copy(fontSize = 16.sp, lineHeight = 24.sp),
+                    color = StarBrookColors.textSecondary,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (!story.excerpt.isNullOrBlank()) {
-                    Text(
-                        text = story.excerpt,
-                        style = StarBrookType.bodySmall,
-                        color = StarBrookColors.textSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (story.isOriginal && !story.beat.isNullOrBlank()) {
-                    Text(
-                        text = "Reported by the StarBrook Newsroom — ${story.beat?.replaceFirstChar { it.uppercaseChar() }} Desk. Edited by CADE.",
-                        style = StarBrookType.caption,
-                        color = StarBrookColors.textSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                // R-41: a missing timestamp renders no time element —
-                // never "Source · ~2920w ago". The source alone stands.
-                // (2026-11-28: same for an IMPLAUSIBLE timestamp — a
-                // March 2021 `published` on a Nov 2026 story rendered
-                // "296w ago". formatStoryRelativeTime hides both.)
-                val time = formatStoryRelativeTime(story.published)
-                val meta = listOf(story.source, time)
-                    .filter { it.isNotBlank() }.joinToString(" · ")
-                Text(
-                    text = meta,
-                    style = StarBrookType.caption,
-                    color = StarBrookColors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                TrustReceipts(story = story, onOutletClick = { onClick() }, verify = true)
-                if (onBookmarkClick != null) {
-                    SaveButton(isSaved = isSaved, onClick = onBookmarkClick, signedIn = signedIn)
-                }
             }
+            OriginalByline(story)
+            TrustReceipts(story = story, onOutletClick = { onClick() }, verify = true)
+            MetaSaveRow(story, isSaved, onBookmarkClick, signedIn)
         }
+        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
     }
 }
 
 /**
- * The standard story card, rebuilt to the web layout: vertical,
- * image on top (inside the card padding, 10dp radius, Live Star
- * fallback), gold-outline source pill, 19sp headline, time meta,
- * excerpt, trust badge, and the bookmark toggle. 1px #3A2E5C border,
- * 14dp radius (the site's `--r-lg`). A null excerpt simply omits
- * the excerpt line — the card never leaves a gap for it.
+ * The standard story row — web premium .card, native. Gold source
+ * kicker, serif headline, excerpt, trust receipts, one calm
+ * meta/save row, hairline under. Real photo above the headline
+ * when the story carries one; otherwise clean text. No box, no
+ * pills, no placeholder art.
  *
  * [isSaved] / [onBookmarkClick] wire the bookmark toggle to the
  * caller's saved-stories flow (Room DAO / repository — no new API);
- * when [onBookmarkClick] is null no bookmark renders. The trust
- * badge is gated from the story itself (see [TrustBadge]).
+ * when [onBookmarkClick] is null no bookmark renders.
  */
 @Composable
 fun NewsCard(
@@ -428,52 +395,22 @@ fun NewsCard(
     // signed-out label; Home passes the real session state.
     signedIn: Boolean = false,
 ) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = StarBrookShapes.cardSmall,
-        color = StarBrookColors.surface,
-        border = BorderStroke(StarBrookBorders.card, StarBrookColors.border),
-    ) {
+    Column(modifier = modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            StoryImage(
-                imageUrl = story.image,
-                contentDescription = null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(StarBrookShapes.cardImage),
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SourcePill(
-                    source = story.source,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (story.isOriginal) {
-                    GoldOriginalBadge()
-                }
-            }
-            // Category label (2026-12-01 UI upgrade): the section,
-            // gold uppercase, above the headline — the same label the
-            // featured lead already carries, so every card names its
-            // desk. A blank section renders nothing, never an empty line.
-            val section = formatSection(story.section)
-            if (section.isNotEmpty()) {
-                Text(
-                    text = section.uppercase(),
-                    style = StarBrookType.label,
-                    color = StarBrookColors.gold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            if (!story.image.isNullOrBlank()) {
+                StoryImage(
+                    imageUrl = story.image,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .padding(bottom = 6.dp),
                 )
             }
+            StoryKicker(story, story.source)
             Text(
                 text = story.title,
                 style = StarBrookType.title,
@@ -481,42 +418,20 @@ fun NewsCard(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
-            // Implausible-date guard (2026-11-28, "296w ago" bug):
-            // a missing or years-off `published` renders no time line
-            // at all instead of a nonsense age.
-            val time = formatStoryRelativeTime(story.published)
-            if (time.isNotBlank()) {
-                Text(
-                    text = time,
-                    style = StarBrookType.caption,
-                    color = StarBrookColors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
             if (!story.excerpt.isNullOrBlank()) {
                 Text(
                     text = story.excerpt,
-                    style = StarBrookType.bodySmall,
+                    style = StarBrookType.bodySmall.copy(fontSize = 15.sp, lineHeight = 22.sp),
                     color = StarBrookColors.textSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (story.isOriginal && !story.beat.isNullOrBlank()) {
-                Text(
-                    text = "Reported by the StarBrook Newsroom — ${story.beat?.replaceFirstChar { it.uppercaseChar() }} Desk. Edited by CADE.",
-                    style = StarBrookType.caption,
-                    color = StarBrookColors.textSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            OriginalByline(story)
             TrustReceipts(story = story, onOutletClick = { onClick() })
-            if (onBookmarkClick != null) {
-                SaveButton(isSaved = isSaved, onClick = onBookmarkClick, signedIn = signedIn)
-            }
+            MetaSaveRow(story, isSaved, onBookmarkClick, signedIn)
         }
+        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
     }
 }
 
@@ -577,16 +492,16 @@ internal fun videoDisplayCaption(video: BriefingVideo): String {
 }
 
 /**
- * A daily briefing video. Poster 16:9 with a gold play badge and a
- * duration chip that never overlaps the title. Breaking flashes get
- * the live-red treatment on the chip. Tapping opens the native
- * Media3 player (video/{id}) — never a WebView, never a browser.
+ * A daily briefing video — hairline row like every story (premium,
+ * Build 46). Poster 16:9 with a gold play badge; duration sits in
+ * the quiet meta line, not a chip over the poster. A fresh flash
+ * carries a red BREAKING kicker; an old flash keeps its title, not
+ * the alarm (6h rule, isFreshBreakingVideo). Tapping opens the
+ * native Media3 player — never a WebView, never a browser.
  *
- * Label (Build #26): a daily briefing is named by its edition, not by
- * the manifest title — "Morning briefing" / "Evening briefing" — with
- * its runtime ("0:57", "1:26") on the card, so the Home "Video
- * briefings" row reads as named buttons. Breaking flashes keep the
- * manifest title (they are not an edition briefing).
+ * Label (Build #26): a daily briefing is named by its edition, not
+ * by the manifest title — "Morning briefing" / "Evening briefing"
+ * — with its runtime ("0:57", "1:26") in the meta line.
  */
 @Composable
 fun VideoCard(
@@ -594,89 +509,59 @@ fun VideoCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = StarBrookShapes.card,
-        color = StarBrookColors.surface,
-    ) {
-        Column {
-            Box {
+    val freshBreaking = com.makrydensystems.news.ui.isFreshBreakingVideo(video)
+    Column(modifier = modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Column(
+            modifier = Modifier.padding(vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Box(
+                modifier = if (video.posterUrl.isNullOrBlank()) {
+                    Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                        .clip(StarBrookShapes.cardImage)
+                        .background(StarBrookColors.surfaceVariant)
+                } else {
+                    Modifier
+                },
+            ) {
                 StoryImage(
                     imageUrl = video.posterUrl,
                     contentDescription = video.title,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .clip(StarBrookShapes.cardTop),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                 )
                 // Dim the poster slightly so the play badge reads.
                 Box(
                     modifier = Modifier
                         .matchParentSize()
+                        .clip(StarBrookShapes.cardImage)
                         .background(StarBrookColors.background.copy(alpha = 0.2f)),
                 )
                 PlayBadge(modifier = Modifier.align(Alignment.Center))
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(10.dp),
-                    shape = StarBrookShapes.chip,
-                    color = if (com.makrydensystems.news.ui.isFreshBreakingVideo(video))
-                        StarBrookColors.liveRed
-                    else StarBrookColors.background.copy(alpha = 0.8f),
-                ) {
-                    Text(
-                        text = video.duration,
-                        style = StarBrookType.label,
-                        color = StarBrookColors.textPrimary,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-                // Red BREAKING chip only while the flash is fresh
-                // (6h) — an old flash keeps its title, not the alarm.
-                if (com.makrydensystems.news.ui.isFreshBreakingVideo(video)) {
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(10.dp),
-                        shape = StarBrookShapes.chip,
-                        color = StarBrookColors.liveRed,
-                    ) {
-                        Text(
-                            text = "BREAKING",
-                            style = StarBrookType.label,
-                            color = StarBrookColors.textPrimary,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
-                    }
-                }
             }
-            Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                // Daily + business briefings are named by edition
-                // (videoDisplayTitle); breaking flashes and anything
-                // else keep the manifest title + edition caption.
+            if (freshBreaking) {
                 Text(
-                    text = videoDisplayTitle(video),
-                    style = StarBrookType.title,
-                    color = StarBrookColors.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = videoDisplayCaption(video),
-                    style = StarBrookType.caption,
-                    color = StarBrookColors.textSecondary,
+                    text = "BREAKING",
+                    style = StarBrookType.kicker,
+                    color = StarBrookColors.redsoft,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            Text(
+                text = videoDisplayTitle(video),
+                style = StarBrookType.title,
+                color = StarBrookColors.textPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = videoDisplayCaption(video) +
+                    if (video.duration.isNotBlank()) " · ${video.duration}" else "",
+                style = StarBrookType.caption.copy(fontSize = 13.sp),
+                color = StarBrookColors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
+        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
     }
 }

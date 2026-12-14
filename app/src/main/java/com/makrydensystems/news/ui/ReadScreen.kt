@@ -1,6 +1,9 @@
 package com.makrydensystems.news.ui
 
 import android.net.Uri
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -776,16 +779,31 @@ fun ReadScreen(
             .fillMaxSize()
             .background(StarBrookColors.background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 20.dp),
     ) {
-        Text(
-            text = "‹ Back",
-            style = StarBrookType.label,
-            color = StarBrookColors.gold,
-            modifier = Modifier
-                .padding(vertical = 12.dp)
-                .clickable(onClick = onBack),
-        )
+        // Premium article masthead row: back left, serif wordmark,
+        // hairline under — the web article topbar, native.
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "‹ Back",
+                style = StarBrookType.label.copy(fontSize = 14.sp),
+                color = StarBrookColors.gold,
+                modifier = Modifier
+                    .clickable(onClick = onBack)
+                    .padding(top = 12.dp, bottom = 12.dp, end = 16.dp),
+            )
+            Text(
+                text = "STARBROOK NEWS",
+                style = StarBrookType.title.copy(fontSize = 17.sp, letterSpacing = 0.4.sp),
+                color = StarBrookColors.textPrimary,
+                maxLines = 1,
+            )
+        }
+        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
+        Spacer(modifier = Modifier.height(20.dp))
         when (val s = state) {
             is ReadState.Loading -> SkeletonList(count = 3)
             is ReadState.Missing -> ErrorState(
@@ -859,7 +877,15 @@ fun ReadScreen(
                 }
                 Spacer(modifier = Modifier.height(24.dp))
                 StoryHero(imageUrl = story.image, title = story.title)
-                Spacer(modifier = Modifier.height(16.dp))
+                if (!story.image.isNullOrBlank() && story.source.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Photo: ${story.source}",
+                        style = StarBrookType.caption,
+                        color = StarBrookColors.textSecondary,
+                    )
+                }
+                Spacer(modifier = Modifier.height(20.dp))
                 when (val body = s.body) {
                     is BodyState.Loading -> {
                         // Progressive render: excerpt now, full text
@@ -897,10 +923,12 @@ fun ReadScreen(
                             body.paragraphs.forEach { paragraph ->
                                 Text(
                                     text = paragraph,
-                                    style = StarBrookType.body,
+                                    style = StarBrookType.body.copy(
+                                        fontSize = 17.sp, lineHeight = 27.sp,
+                                    ),
                                     color = StarBrookColors.textPrimary,
                                 )
-                                Spacer(modifier = Modifier.height(12.dp))
+                                Spacer(modifier = Modifier.height(16.dp))
                             }
                         }
                     }

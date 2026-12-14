@@ -520,20 +520,12 @@ private fun StatCell(label: String, value: String, modifier: Modifier = Modifier
 /** One hour of the hourly strip: hour, temp, rain chance, condition. */
 @Composable
 private fun HourCell(hour: HourlyPeriod, isNow: Boolean, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier.width(76.dp),
-        shape = StarBrookShapes.card,
-        color = StarBrookColors.surface,
-        border = BorderStroke(
-            StarBrookBorders.gold,
-            if (isNow) StarBrookColors.gold else StarBrookColors.border,
-        ),
+    // Premium: plain hour columns, gold underline on Now — no boxes.
+    Column(
+        modifier = modifier.width(68.dp).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
             Text(
                 text = if (isNow) "Now" else formatHourLabel(hour.startTime),
                 style = StarBrookType.label,
@@ -552,15 +544,24 @@ private fun HourCell(hour: HourlyPeriod, isNow: Boolean, modifier: Modifier = Mo
                 color = StarBrookColors.textSecondary,
                 maxLines = 1,
             )
-            Text(
-                text = hour.shortForecast,
-                style = StarBrookType.caption,
-                color = StarBrookColors.textSecondary,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = hour.shortForecast,
+            style = StarBrookType.caption,
+            color = StarBrookColors.textSecondary,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Box(
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .width(28.dp)
+                .height(2.dp)
+                .background(
+                    if (isNow) StarBrookColors.gold
+                    else androidx.compose.ui.graphics.Color.Transparent,
+                ),
+        )
     }
 }
 
@@ -814,7 +815,7 @@ fun WeatherScreen(
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
                     text = "Your weather starts with your ZIP code",
-                    style = StarBrookType.title,
+                    style = StarBrookType.headline,
                     color = StarBrookColors.textPrimary,
                 )
                 Text(
@@ -908,14 +909,10 @@ fun WeatherScreen(
                 // provides — never a placeholder number. "—" means NWS
                 // omitted the value. Feels-like renders only if NWS
                 // ever provides it (the model carries the field).
-                Surface(
-                    color = StarBrookColors.surface,
-                    shape = StarBrookShapes.card,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1039,15 +1036,11 @@ fun WeatherScreen(
                     val today = LocalDate.now(ZoneId.of("America/Chicago")).toString()
                     val videoUrl = StarBrookApi.STORAGE_BASE +
                         "news-videos/weather/midday-${s.zip}-$today.mp4"
-                    Surface(
-                        color = StarBrookColors.surface,
-                        shape = StarBrookShapes.card,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
+                                .padding(vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1076,15 +1069,11 @@ fun WeatherScreen(
                     // Honest empty state: the midday video posts around
                     // midday — before that there is nothing to play yet,
                     // so the card says so instead of vanishing.
-                    Surface(
-                        color = StarBrookColors.surface,
-                        shape = StarBrookShapes.card,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
+                                .padding(vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(

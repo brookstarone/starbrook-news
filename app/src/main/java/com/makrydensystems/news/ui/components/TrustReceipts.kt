@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.makrydensystems.news.data.gatedCoverage
 import com.makrydensystems.news.data.gatedOutletCount
 import com.makrydensystems.news.data.model.Breaking
@@ -196,29 +197,25 @@ fun TrustReceipts(
     Column(modifier = modifier) {
         if (count >= 2 || verify) {
             val gold = count >= 2
-            Surface(
+            // Quiet gold text line, not a pill (premium, Build 46) —
+            // same words, same tap, same receipts panel.
+            Text(
+                text = if (gold) {
+                    "✓ Confirmed by $count outlets — see receipts"
+                } else {
+                    "Single source so far — see receipts"
+                },
+                style = StarBrookType.label.copy(fontSize = 13.sp),
+                color = if (gold) StarBrookColors.gold else StarBrookColors.textSecondary,
                 modifier = Modifier
                     .clickable(role = Role.Button) { expanded = !expanded }
                     .semantics {
                         contentDescription =
                             if (gold) "Confirmed by $count outlets. Tap to see receipts."
                             else "Single source so far. Tap to see receipts."
-                    },
-                shape = StarBrookShapes.chip,
-                color = if (gold) StarBrookColors.gold else StarBrookColors.surface,
-                border = BorderStroke(StarBrookBorders.gold, StarBrookColors.gold),
-            ) {
-                Text(
-                    text = if (gold) {
-                        "Confirmed by $count outlets — see receipts"
-                    } else {
-                        "Single source so far — see receipts"
-                    },
-                    style = StarBrookType.label,
-                    color = if (gold) StarBrookColors.onGold else StarBrookColors.textSecondary,
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                )
-            }
+                    }
+                    .padding(vertical = 8.dp),
+            )
             if (expanded) ReceiptPanel(rows, onOutletClick)
         }
         if (verify) {

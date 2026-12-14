@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -12,7 +12,6 @@ import androidx.compose.ui.unit.dp
 import com.makrydensystems.news.data.MarketsData
 import com.makrydensystems.news.data.model.Story
 import com.makrydensystems.news.ui.theme.StarBrookColors
-import com.makrydensystems.news.ui.theme.StarBrookShapes
 import com.makrydensystems.news.ui.theme.StarBrookType
 
 /**
@@ -35,33 +34,26 @@ fun MarketsSection(
     modifier: Modifier = Modifier,
     showStories: Boolean = true,
 ) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    Column(modifier = modifier) {
         SectionHeader(title = markets.sectionName)
         if (markets.markets.isNotBlank()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = StarBrookShapes.card,
-                color = StarBrookColors.surface,
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            // Quiet ticker line on a hairline (premium): no box.
+            Column(modifier = Modifier.padding(vertical = 14.dp)) {
+                Text(
+                    text = markets.markets,
+                    style = StarBrookType.body,
+                    color = StarBrookColors.textPrimary,
+                )
+                if (!markets.marketsLabel.isNullOrBlank()) {
                     Text(
-                        text = markets.markets,
-                        style = StarBrookType.body,
-                        color = StarBrookColors.textPrimary,
+                        text = markets.marketsLabel,
+                        style = StarBrookType.caption,
+                        color = StarBrookColors.textSecondary,
+                        modifier = Modifier.padding(top = 4.dp),
                     )
-                    if (!markets.marketsLabel.isNullOrBlank()) {
-                        Text(
-                            text = markets.marketsLabel,
-                            style = StarBrookType.caption,
-                            color = StarBrookColors.textSecondary,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
                 }
             }
+            HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
         }
         if (showStories) {
             markets.stories.forEach { story ->
@@ -73,8 +65,8 @@ fun MarketsSection(
 
 /**
  * StarBrook Originals (Wave 2): the newsroom's own reporting, fetched
- * from PostgREST (news_original_stories, published rows). Every card
- * carries the gold "StarBrook Original" badge via [NewsCard] (the
+ * from PostgREST (news_original_stories, published rows). Every row
+ * carries the gold "StarBrook Original" kicker via [NewsCard] (the
  * [Story.isOriginal] flag the Originals pipeline fills). Tapping one
  * opens the read view at its ?original= link, which resolves the
  * stored full body — no extraction call.
@@ -85,10 +77,7 @@ fun OriginalsSection(
     onStoryClick: (Story) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    Column(modifier = modifier) {
         SectionHeader(title = "StarBrook Originals")
         stories.forEach { story ->
             NewsCard(story = story, onClick = { onStoryClick(story) })

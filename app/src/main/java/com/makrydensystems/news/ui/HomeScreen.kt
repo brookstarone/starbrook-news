@@ -1,6 +1,8 @@
 package com.makrydensystems.news.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +39,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -462,28 +465,27 @@ fun HomeScreen(
             // Search entry — a real field, not decoration. Tapping
             // opens the full Search screen (that is the expansion:
             // the compact row is the icon, Search is the field).
-            Surface(
+            // Premium: one quiet search row on a hairline — no pill.
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp)
                     .clickable(onClick = onSearchClick),
-                shape = StarBrookShapes.chip,
-                color = StarBrookColors.surfaceVariant,
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SearchGlyph()
                     Text(
                         text = "Search StarBrook News…",
-                        style = StarBrookType.bodySmall,
+                        style = StarBrookType.bodySmall.copy(fontSize = 15.sp),
                         color = StarBrookColors.textSecondary,
                     )
                 }
+                HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
             }
         }
         // UPDATE BANNER (2026-11-23, Nvidia gap): a breaking flash that
@@ -976,28 +978,42 @@ private fun SectionStrip(
     onSelect: (DrawerSection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LazyRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(StarBrookSpacing.chip),
-    ) {
-        items(sections) { section ->
-            val isSelected = section == selected
-            Surface(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clickable { onSelect(section) },
-                shape = StarBrookShapes.chip,
-                color = if (isSelected) StarBrookColors.gold else StarBrookColors.surfaceVariant,
-            ) {
-                Text(
-                    text = section.label,
-                    style = StarBrookType.label,
-                    color = if (isSelected) StarBrookColors.onGold else StarBrookColors.textPrimary,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                )
+    // Premium section nav (web .desknav): quiet text tabs on a
+    // hairline, selected = gold text + gold underline. No chips.
+    Column(modifier = modifier.fillMaxWidth()) {
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(22.dp),
+        ) {
+            items(sections) { section ->
+                val isSelected = section == selected
+                Column(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable { onSelect(section) }
+                        .padding(top = 12.dp),
+                ) {
+                    Text(
+                        text = section.label,
+                        style = StarBrookType.label.copy(fontSize = 14.sp),
+                        color = if (isSelected) StarBrookColors.gold
+                        else StarBrookColors.textSecondary,
+                        maxLines = 1,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .background(
+                                if (isSelected) StarBrookColors.gold
+                                else androidx.compose.ui.graphics.Color.Transparent,
+                            ),
+                    )
+                }
             }
         }
+        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
     }
 }
 
@@ -1023,26 +1039,36 @@ private fun EditionSwitcher(
     edition: String,
     onSelect: (String) -> Unit,
 ) {
+    // Premium: quiet edition tabs — gold underline on the active
+    // edition, 48dp touch height, no pills.
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(26.dp),
     ) {
-        for ((key, label) in listOf("morning" to "Morning", "evening" to "Evening")) {
+        for ((key, label) in listOf("morning" to "Morning Edition", "evening" to "Evening Edition")) {
             val selected = edition == key
-            Surface(
-                // 48dp touch target (buttons mandate): the pills were
-                // ~36dp before.
+            Column(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .clickable { onSelect(key) },
-                shape = RoundedCornerShape(999.dp),
-                color = if (selected) StarBrookColors.gold else StarBrookColors.surfaceVariant,
+                    .clickable { onSelect(key) }
+                    .padding(top = 10.dp),
             ) {
                 Text(
                     text = label,
-                    style = StarBrookType.label,
-                    color = if (selected) StarBrookColors.onGold else StarBrookColors.textPrimary,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                    style = StarBrookType.label.copy(fontSize = 14.sp),
+                    color = if (selected) StarBrookColors.gold
+                    else StarBrookColors.textSecondary,
+                    maxLines = 1,
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(
+                            if (selected) StarBrookColors.gold
+                            else androidx.compose.ui.graphics.Color.Transparent,
+                        ),
                 )
             }
         }
@@ -1061,45 +1087,51 @@ private fun NewBreakingVideoBanner(
     video: BriefingVideo,
     onWatch: () -> Unit,
 ) {
-    Surface(
+    // Premium: gold rule + quiet row — the update is unmissable
+    // without a gold slab shouting over the lead.
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
             .clickable(onClick = onWatch),
-        shape = StarBrookShapes.card,
-        color = StarBrookColors.gold,
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(StarBrookColors.gold),
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
                 modifier = Modifier.weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
                     text = "UPDATE — NEW BREAKING VIDEO",
-                    style = StarBrookType.label,
-                    color = StarBrookColors.onGold,
+                    style = StarBrookType.kicker,
+                    color = StarBrookColors.gold,
                     maxLines = 1,
                 )
                 Text(
                     text = video.title,
-                    style = StarBrookType.body,
-                    color = StarBrookColors.onGold,
+                    style = StarBrookType.title.copy(fontSize = 18.sp, lineHeight = 24.sp),
+                    color = StarBrookColors.textPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(
-                text = "Watch",
-                style = StarBrookType.label,
-                color = StarBrookColors.onGold,
+                text = "▶ Watch",
+                style = StarBrookType.label.copy(fontSize = 13.sp),
+                color = StarBrookColors.gold,
                 maxLines = 1,
             )
         }
+        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
     }
 }

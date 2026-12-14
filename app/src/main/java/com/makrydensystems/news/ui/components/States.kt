@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,7 +27,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.makrydensystems.news.ui.theme.StarBrookColors
-import com.makrydensystems.news.ui.theme.StarBrookShapes
 import com.makrydensystems.news.ui.theme.StarBrookType
 
 /**
@@ -59,37 +58,41 @@ private fun Modifier.shimmer(): Modifier = composed {
     )
 }
 
-/** A skeleton shaped like a [NewsCard]: text block + thumbnail. */
+/** A skeleton shaped like a [NewsCard] row: kicker, headline, meta,
+ * hairline under — the premium row shape, never a box. */
 @Composable
 fun SkeletonCard(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = StarBrookShapes.card,
-        color = StarBrookColors.surface,
-    ) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
                 modifier = Modifier
+                    .fillMaxWidth(0.3f)
+                    .height(12.dp)
+                    .shimmer(),
+            )
+            Box(
+                modifier = Modifier
                     .fillMaxWidth()
-                    .height(16.dp)
+                    .height(20.dp)
                     .shimmer(),
             )
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.75f)
-                    .height(16.dp)
+                    .height(20.dp)
                     .shimmer(),
             )
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.5f)
+                    .fillMaxWidth(0.45f)
                     .height(12.dp)
                     .shimmer(),
             )
         }
+        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
     }
 }
 

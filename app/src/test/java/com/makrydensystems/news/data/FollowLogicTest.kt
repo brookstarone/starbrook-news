@@ -95,4 +95,48 @@ class FollowLogicTest {
         assertEquals(store.removed, back.removed)
         assertNull(FollowLogic.sanitize(Follow("bogus", "x", "x", 0)))
     }
+
+    @Test
+    fun sameClusterOneStoryOnce() {
+        // Premium lane B (2026-12-14): same person + event class is
+        // one briefing slot, even with different wording/links.
+        assertTrue(
+            FollowLogic.sameCluster(
+                "Former Prime Minister Paul Martin dies at 87",
+                "Paul Martin, former Canadian prime minister, has died",
+            ),
+        )
+        assertTrue(
+            FollowLogic.sameCluster(
+                "Lions beat Packers in overtime thriller",
+                "Lions beat Packers in overtime thriller",
+            ),
+        )
+        assertFalse(
+            FollowLogic.sameCluster(
+                "Lions beat Packers in overtime thriller",
+                "City council approves new library budget",
+            ),
+        )
+        assertFalse(FollowLogic.sameCluster("", "Anything at all"))
+    }
+
+    @Test
+    fun your60DedupesSameCluster() {
+        val stories = listOf(
+            story(
+                "Former Prime Minister Paul Martin dies at 87", "world",
+                published = 50, link = "https://example.com/a",
+            ),
+            story(
+                "Paul Martin, former Canadian prime minister, has died",
+                "politics", published = 49, link = "https://example.com/b",
+            ),
+            story("Markets climb on jobs report", "business", published = 48),
+        )
+        val briefing = FollowLogic.your60(stories, emptyList(), limit = 3)
+        val titles = briefing.items.map { it.story.title }
+        assertEquals(2, titles.size)
+        assertEquals(1, titles.count { it.contains("Paul Martin") })
+    }
 }

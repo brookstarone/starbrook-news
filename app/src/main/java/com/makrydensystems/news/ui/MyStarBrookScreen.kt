@@ -26,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.makrydensystems.news.data.FollowLogic
 import com.makrydensystems.news.data.FollowStore
 import com.makrydensystems.news.data.FollowSync
@@ -86,18 +87,19 @@ fun MyStarBrookScreen(
         modifier = modifier
             .fillMaxSize()
             .background(StarBrookColors.background)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     "My StarBrook",
-                    style = StarBrookType.headline,
+                    style = StarBrookType.display.copy(fontSize = 32.sp, lineHeight = 36.sp),
                     color = StarBrookColors.textPrimary,
                 )
                 Text(
                     FollowLogic.PROMISE,
+                    style = StarBrookType.bodySmall.copy(fontSize = 15.sp, lineHeight = 22.sp),
                     color = StarBrookColors.textSecondary,
                 )
                 Text(
@@ -118,28 +120,34 @@ fun MyStarBrookScreen(
             }
         }
         item {
-            Text(
-                if (briefing.personalized) "Your 60 Seconds"
+            com.makrydensystems.news.ui.components.SectionHeader(
+                title = if (briefing.personalized) "Your 60 Seconds"
                 else "Your 60 Seconds — top of the edition",
-                style = StarBrookType.headline,
-                color = StarBrookColors.textPrimary,
             )
         }
         items(briefing.items) { item ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onStoryClick(item.story) }
-                    .padding(vertical = 6.dp),
-            ) {
-                Text(
-                    item.story.title,
-                    color = StarBrookColors.textPrimary,
-                )
-                Text(
-                    item.reasons.joinToString(" · ") +
-                        " — " + item.story.source,
-                    color = StarBrookColors.gold,
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onStoryClick(item.story) }
+                        .padding(vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        item.story.title,
+                        style = StarBrookType.title.copy(fontSize = 19.sp, lineHeight = 25.sp),
+                        color = StarBrookColors.textPrimary,
+                    )
+                    Text(
+                        item.reasons.joinToString(" · ") +
+                            " — " + item.story.source,
+                        style = StarBrookType.caption.copy(fontSize = 13.sp),
+                        color = StarBrookColors.gold,
+                    )
+                }
+                androidx.compose.material3.HorizontalDivider(
+                    color = StarBrookColors.border, thickness = 1.dp,
                 )
             }
         }
@@ -151,20 +159,23 @@ fun MyStarBrookScreen(
             )
         }
         item {
-            Text(
-                "Sections",
-                style = StarBrookType.headline,
-                color = StarBrookColors.textPrimary,
-            )
+            com.makrydensystems.news.ui.components.SectionHeader(title = "Sections")
         }
         item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 for (section in SettingsStore.ALL_SECTIONS.sorted()) {
                     val on = store.follows.any {
                         it.kind == "section" && it.id == section
                     }
-                    Button(
-                        onClick = {
+                    // Quiet follow toggle: gold ✓ when on, dim when
+                    // off — no Material chip boxes (premium).
+                    Text(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable {
                             val now = System.currentTimeMillis()
                             val next = if (on) {
                                 FollowLogic.remove(
@@ -182,24 +193,20 @@ fun MyStarBrookScreen(
                                 settings.setSectionEnabled(section, !on)
                             }
                             persist(next)
-                        },
-                        modifier = Modifier.heightIn(min = 44.dp),
-                    ) {
-                        Text(
-                            (if (on) "✓ " else "") +
-                                (FollowLogic.SECTION_LABELS[section]
-                                    ?: section),
-                        )
-                    }
+                            }
+                            .padding(vertical = 12.dp),
+                        text = (if (on) "✓ " else "") +
+                            (FollowLogic.SECTION_LABELS[section]
+                                ?: section),
+                        style = StarBrookType.label.copy(fontSize = 14.sp),
+                        color = if (on) StarBrookColors.gold
+                        else StarBrookColors.textSecondary,
+                    )
                 }
             }
         }
         item {
-            Text(
-                "Following",
-                style = StarBrookType.headline,
-                color = StarBrookColors.textPrimary,
-            )
+            com.makrydensystems.news.ui.components.SectionHeader(title = "Following")
         }
         items(store.follows.filter { it.kind != "section" }) { follow ->
             Row(
@@ -224,18 +231,20 @@ fun MyStarBrookScreen(
             }
         }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     for (kind in listOf("topic", "team", "ticker", "place")) {
-                        Button(
-                            onClick = { draftKind = kind },
-                            modifier = Modifier.heightIn(min = 44.dp),
-                        ) {
-                            Text(
-                                (if (draftKind == kind) "✓ " else "") +
-                                    kind.replaceFirstChar { it.uppercase() },
-                            )
-                        }
+                        Text(
+                            text = (if (draftKind == kind) "✓ " else "") +
+                                kind.replaceFirstChar { it.uppercase() },
+                            style = StarBrookType.label.copy(fontSize = 14.sp),
+                            color = if (draftKind == kind) StarBrookColors.gold
+                            else StarBrookColors.textSecondary,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clickable { draftKind = kind }
+                                .padding(vertical = 12.dp),
+                        )
                     }
                 }
                 OutlinedTextField(
@@ -245,10 +254,21 @@ fun MyStarBrookScreen(
                     placeholder = {
                         Text("e.g. Oklahoma City, Lions, AAPL")
                     },
+                    shape = com.makrydensystems.news.ui.theme.StarBrookShapes.chip,
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = StarBrookColors.gold,
+                        unfocusedBorderColor = StarBrookColors.border,
+                        focusedTextColor = StarBrookColors.textPrimary,
+                        unfocusedTextColor = StarBrookColors.textPrimary,
+                        cursorColor = StarBrookColors.gold,
+                        focusedLabelColor = StarBrookColors.textSecondary,
+                        unfocusedLabelColor = StarBrookColors.textSecondary,
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                 )
-                Button(
+                com.makrydensystems.news.ui.components.PortalGoldButton(
+                    text = "Follow",
                     onClick = {
                         val label = draft.trim()
                         if (label.isNotEmpty()) {
@@ -261,18 +281,17 @@ fun MyStarBrookScreen(
                             draft = ""
                         }
                     },
-                    modifier = Modifier.heightIn(min = 44.dp),
-                ) { Text("Follow") }
+                )
                 Text(
                     "Tickers you follow join your Markets watchlist. " +
                         "Saved stories live on your Shelf — the one " +
                         "save spot.",
                     color = StarBrookColors.textSecondary,
                 )
-                Button(
+                com.makrydensystems.news.ui.components.PortalOutlineButton(
+                    text = "Open your Shelf",
                     onClick = onOpenShelf,
-                    modifier = Modifier.heightIn(min = 44.dp),
-                ) { Text("Open your Shelf") }
+                )
             }
         }
     }

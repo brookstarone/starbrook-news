@@ -1,6 +1,7 @@
 package com.makrydensystems.news.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -185,7 +186,7 @@ fun LoginForm(
                 imeAction = ImeAction.Next,
             ),
             colors = fieldColors,
-            shape = StarBrookShapes.card,
+            shape = StarBrookShapes.chip,
             modifier = Modifier.fillMaxWidth(),
         )
 
@@ -215,7 +216,7 @@ fun LoginForm(
             ),
             keyboardActions = KeyboardActions(onDone = { submit() }),
             colors = fieldColors,
-            shape = StarBrookShapes.card,
+            shape = StarBrookShapes.chip,
             modifier = Modifier.fillMaxWidth(),
         )
 
@@ -590,58 +591,41 @@ fun PortalHubScreen(
             .fillMaxSize()
             .background(StarBrookColors.background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Spacer(modifier = Modifier.height(4.dp))
-        // Exit 1 — back to News, top of the Hub.
-        PortalOutlineButton(text = "← Back to News", onClick = onBack)
+        // Exit 1 — back to News, top of the Hub. One quiet row
+        // (premium): the gold primary exit stays at the bottom.
+        Text(
+            text = "← Back to News",
+            style = StarBrookType.label.copy(fontSize = 14.sp),
+            color = StarBrookColors.gold,
+            modifier = Modifier
+                .clickable(onClick = onBack)
+                .padding(vertical = 12.dp),
+        )
         Text(
             text = "Portal",
-            style = StarBrookType.headline,
+            style = StarBrookType.display.copy(fontSize = 32.sp, lineHeight = 36.sp),
             color = StarBrookColors.textPrimary,
         )
 
         // Save-prompt contract: reason="save" shows the save context.
         if (reason == "save" && !signedIn) {
-            Surface(
-                shape = StarBrookShapes.card,
-                color = StarBrookColors.gold.copy(alpha = 0.16f),
-            ) {
-                Text(
-                    text = "Sign in to keep this on your Shelf",
-                    style = StarBrookType.body,
-                    color = StarBrookColors.textPrimary,
-                    modifier = Modifier.padding(14.dp),
-                )
-            }
+            PortalNotice(text = "Sign in to keep this on your Shelf")
         }
         if (reason == "save" && signedIn) {
-            Surface(
-                shape = StarBrookShapes.card,
-                color = StarBrookColors.gold.copy(alpha = 0.16f),
-            ) {
-                Text(
-                    text = "You're signed in — stories you save now sync to your Shelf on every device.",
-                    style = StarBrookType.bodySmall,
-                    color = StarBrookColors.textPrimary,
-                    modifier = Modifier.padding(14.dp),
-                )
-            }
+            PortalNotice(
+                text = "You're signed in — stories you save now sync to your Shelf on every device.",
+            )
         }
 
         if (!vm.isConfigured) {
-            Surface(
-                shape = StarBrookShapes.card,
-                color = StarBrookColors.liveRed.copy(alpha = 0.14f),
-            ) {
-                Text(
-                    text = "Sign-in isn't set up in this build yet — reading the news still works, and saves stay on this device.",
-                    style = StarBrookType.bodySmall,
-                    color = StarBrookColors.textPrimary,
-                    modifier = Modifier.padding(14.dp),
-                )
-            }
+            PortalNotice(
+                text = "Sign-in isn't set up in this build yet — reading the news still works, and saves stay on this device.",
+                alert = true,
+            )
             HowSavedWorksCard(isSignedIn = false)
             PortalGoldButton(text = "Back to News", onClick = onBack)
             Spacer(modifier = Modifier.height(24.dp))
@@ -674,20 +658,9 @@ fun PortalHubScreen(
                 )
             }
 
-            // --- Shelf entry ---
-            Surface(
-                shape = StarBrookShapes.card,
-                color = StarBrookColors.surface,
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = "Your Shelf",
-                        style = StarBrookType.title,
-                        color = StarBrookColors.textPrimary,
-                    )
+            // --- Shelf entry (premium: gold-rule section, no box) ---
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(title = "Your Shelf")
                     Text(
                         text = if (savedCount == 0) {
                             "Nothing saved yet — tap the bookmark on any story."
@@ -706,26 +679,14 @@ fun PortalHubScreen(
                             color = StarBrookColors.textSecondary,
                         )
                     }
-                    // Exit 5 — the Saved tab (top-level, bottom nav present).
-                    PortalGoldButton(text = "Open my Shelf", onClick = onOpenSaved)
-                    PortalOutlineButton(text = "Sync now", onClick = vm::syncNow)
-                }
+                // Exit 5 — the Saved tab (top-level, bottom nav present).
+                PortalGoldButton(text = "Open my Shelf", onClick = onOpenSaved)
+                PortalOutlineButton(text = "Sync now", onClick = vm::syncNow)
             }
 
             // --- News settings (Newsroom prefs) ---
-            Surface(
-                shape = StarBrookShapes.card,
-                color = StarBrookColors.surface,
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = "Your news",
-                        style = StarBrookType.title,
-                        color = StarBrookColors.textPrimary,
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SectionHeader(title = "Your news")
                     Text(
                         text = "These emails go to $email.",
                         style = StarBrookType.bodySmall,
@@ -764,32 +725,20 @@ fun PortalHubScreen(
                         style = StarBrookType.bodySmall,
                         color = StarBrookColors.textSecondary,
                     )
-                    PortalGoldButton(text = "Save news settings", onClick = vm::savePrefs)
-                    if (prefsSavedMessage != null) {
-                        Text(
-                            text = prefsSavedMessage!!,
-                            style = StarBrookType.bodySmall,
-                            color = StarBrookColors.textSecondary,
-                        )
-                    }
+                PortalGoldButton(text = "Save news settings", onClick = vm::savePrefs)
+                if (prefsSavedMessage != null) {
+                    Text(
+                        text = prefsSavedMessage!!,
+                        style = StarBrookType.bodySmall,
+                        color = StarBrookColors.textSecondary,
+                    )
                 }
             }
 
             // --- Master Room (operators only, minimal screen) ---
             if (isOperator) {
-                Surface(
-                    shape = StarBrookShapes.card,
-                    color = StarBrookColors.surface,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            text = "Master Room",
-                            style = StarBrookType.title,
-                            color = StarBrookColors.textPrimary,
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionHeader(title = "Master Room")
                         Text(
                             text = "Operator access — newsroom status and CADE.",
                             style = StarBrookType.bodySmall,
@@ -817,12 +766,11 @@ fun PortalHubScreen(
                                 ChatBubble(message = message)
                             }
                         }
-                        ChatInput(
-                            onSend = vm::sendChat,
-                            enabled = !chatSending,
-                            placeholder = if (chatSending) "CADE is replying…" else "Message CADE…",
-                        )
-                    }
+                    ChatInput(
+                        onSend = vm::sendChat,
+                        enabled = !chatSending,
+                        placeholder = if (chatSending) "CADE is replying…" else "Message CADE…",
+                    )
                 }
             }
 
@@ -857,13 +805,9 @@ fun AccountRow(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = StarBrookShapes.card,
-        color = StarBrookColors.surface,
-    ) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -908,6 +852,7 @@ fun AccountRow(
                 fillWidth = false,
             )
         }
+        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
     }
 }
 
@@ -1073,12 +1018,10 @@ fun MasterRoomCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = StarBrookShapes.card,
-        color = StarBrookColors.surface,
     ) {
         Row(
             modifier = Modifier
@@ -1088,13 +1031,13 @@ fun MasterRoomCard(
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .width(4.dp)
+                    .width(3.dp)
                     .background(if (statusIsAlert) StarBrookColors.liveRed else StarBrookColors.gold),
             )
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
-                    .padding(14.dp),
+                    .padding(start = 14.dp, top = 12.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
@@ -1111,22 +1054,16 @@ fun MasterRoomCard(
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Surface(
-                    shape = StarBrookShapes.chip,
-                    color = if (statusIsAlert) StarBrookColors.liveRed.copy(alpha = 0.16f)
-                    else StarBrookColors.gold.copy(alpha = 0.16f),
-                ) {
-                    Text(
-                        text = statusLabel,
-                        style = StarBrookType.label,
-                        color = if (statusIsAlert) StarBrookColors.liveRed else StarBrookColors.gold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
+                Text(
+                    text = statusLabel,
+                    style = StarBrookType.label.copy(fontSize = 13.sp),
+                    color = if (statusIsAlert) StarBrookColors.redsoft else StarBrookColors.gold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
+        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
     }
 }
 
@@ -1205,11 +1142,12 @@ fun PortalOutlineButton(
         onClick = onClick,
         enabled = enabled,
         colors = ButtonDefaults.buttonColors(
-            containerColor = StarBrookColors.surface,
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
             contentColor = StarBrookColors.gold,
-            disabledContainerColor = StarBrookColors.surfaceVariant,
+            disabledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
             disabledContentColor = StarBrookColors.textSecondary,
         ),
+        border = androidx.compose.foundation.BorderStroke(1.dp, StarBrookColors.gold),
         shape = StarBrookShapes.chip,
         modifier = modifier
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
@@ -1261,7 +1199,7 @@ fun PortalStarButton(
             .clickable(onClick = onClick),
         shape = CircleShape,
         color = gold,
-        shadowElevation = 8.dp,
+        shadowElevation = 0.dp,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1351,20 +1289,11 @@ fun HowSavedWorksCard(
     isSignedIn: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    Column(
         modifier = modifier.fillMaxWidth(),
-        shape = StarBrookShapes.card,
-        color = StarBrookColors.surface,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "How Saved works",
-                style = StarBrookType.title,
-                color = StarBrookColors.textPrimary,
-            )
+        SectionHeader(title = "How Saved works")
             Text(
                 text = "Tap the bookmark on any story to keep it on your Shelf.",
                 style = StarBrookType.bodySmall,
@@ -1378,10 +1307,34 @@ fun HowSavedWorksCard(
                     "Right now you're saving as a guest: saves stay on this device only. " +
                         "Sign in and your Shelf syncs across your devices."
                 },
-                style = StarBrookType.bodySmall,
-                color = StarBrookColors.textPrimary,
-            )
-        }
+            style = StarBrookType.bodySmall,
+            color = StarBrookColors.textPrimary,
+        )
+    }
+}
+
+/**
+ * One calm notice: a gold (or alert-red) rule over plain text —
+ * no tinted box (premium, Build 46).
+ */
+@Composable
+private fun PortalNotice(text: String, alert: Boolean = false) {
+    Column {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(
+                    if (alert) StarBrookColors.liveRed else StarBrookColors.gold,
+                ),
+        )
+        Text(
+            text = text,
+            style = StarBrookType.bodySmall.copy(fontSize = 15.sp, lineHeight = 22.sp),
+            color = StarBrookColors.textPrimary,
+            modifier = Modifier.padding(vertical = 12.dp),
+        )
+        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
     }
 }
 
@@ -1560,7 +1513,7 @@ fun PortalAuthForm(
                 imeAction = ImeAction.Next,
             ),
             colors = fieldColors,
-            shape = StarBrookShapes.card,
+            shape = StarBrookShapes.chip,
             modifier = Modifier.fillMaxWidth(),
         )
 
@@ -1590,7 +1543,7 @@ fun PortalAuthForm(
             ),
             keyboardActions = KeyboardActions(onDone = { submit() }),
             colors = fieldColors,
-            shape = StarBrookShapes.card,
+            shape = StarBrookShapes.chip,
             modifier = Modifier.fillMaxWidth(),
         )
 

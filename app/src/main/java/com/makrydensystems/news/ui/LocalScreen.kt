@@ -96,10 +96,10 @@ fun LocalScreen(container: AppContainer, modifier: Modifier = Modifier) {
             .padding(horizontal = StarBrookSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.section),
     ) {
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = "Local",
-            style = StarBrookType.title,
+            style = StarBrookType.headline,
             color = StarBrookColors.textPrimary,
         )
         Text(
@@ -265,11 +265,7 @@ fun LocalCard(container: AppContainer, onOpen: () -> Unit) {
             .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            text = "Local",
-            style = StarBrookType.title,
-            color = StarBrookColors.textPrimary,
-        )
+        com.makrydensystems.news.ui.components.SectionHeader(title = "Local")
         when (val s = state) {
             is LocalState.Loaded -> {
                 val p = s.payload

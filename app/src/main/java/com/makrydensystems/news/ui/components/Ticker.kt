@@ -100,13 +100,10 @@ fun LiveTicker(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(StarBrookColors.surfaceVariant),
-    ) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.padding(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
@@ -158,7 +155,7 @@ fun LiveTicker(
             }
             Text(
                 text = current.title,
-                style = StarBrookType.bodySmall.copy(fontWeight = FontWeight.Bold),
+                style = StarBrookType.title.copy(fontSize = 18.sp, lineHeight = 24.sp),
                 color = StarBrookColors.textPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -172,8 +169,8 @@ fun LiveTicker(
 }
 
 /**
- * One ticker control: a 48dp button, 10dp radius, 1px line border,
- * gold glyph. Press: ripple + 0.96 scale (shared [rememberPressScale]).
+ * One ticker control: a quiet 48dp glyph button, no box, no border
+ * (premium, Build 46). Press: ripple + 0.96 scale.
  */
 @Composable
 private fun TickerControlButton(
@@ -187,14 +184,12 @@ private fun TickerControlButton(
         modifier = modifier
             .size(48.dp)
             .graphicsLayer(scaleX = press.scale, scaleY = press.scale)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color.Transparent)
+            .clip(CircleShape)
             .clickable(
                 interactionSource = press.interactionSource,
                 indication = LocalIndication.current,
                 onClick = onClick,
             )
-            .border(1.dp, StarBrookColors.border, RoundedCornerShape(10.dp))
             .semantics(mergeDescendants = true) {
                 this.contentDescription = contentDescription
                 this.role = Role.Button

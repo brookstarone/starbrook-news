@@ -106,10 +106,10 @@ fun ClosingsScreen(container: AppContainer, modifier: Modifier = Modifier) {
             .padding(horizontal = StarBrookSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.section),
     ) {
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = "School closings",
-            style = StarBrookType.title,
+            style = StarBrookType.headline,
             color = StarBrookColors.textPrimary,
         )
         Text(
@@ -196,11 +196,7 @@ fun ClosingsCard(container: AppContainer, onOpen: () -> Unit) {
             .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            text = "School closings",
-            style = StarBrookType.title,
-            color = StarBrookColors.textPrimary,
-        )
+        com.makrydensystems.news.ui.components.SectionHeader(title = "School closings")
         when (val s = state) {
             is ClosingsState.Loaded -> {
                 val now = System.currentTimeMillis()

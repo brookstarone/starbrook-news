@@ -336,3 +336,37 @@ Longest realistic strings the components must survive:
   `Breaking.url`, `BriefingVideo.posterUrl` / `isBreaking`).
 - Nothing else: no changes to these files' signatures without the
   design agent. The theme/component APIs in CONTRACT.md are fixed.
+
+## 12. Premium parity (2026-12-14, Build 46)
+
+The app now carries the web premium system (foundation.css PREMIUM
+layer + Shelf/portal premium), native:
+
+- **Calm masthead**: one row, canonical wide lockup centred at its
+  true 2.2:1 aspect (never cropped), one quiet meta line
+  (LIVE · sources · edition) as plain text, 1dp hairline under.
+  No tagline row, no pills, no gold slab.
+- **Serif display headlines**: Liberation Serif Bold (same pinned
+  fonts-liberation .deb as Liberation Sans; hash-pinned in
+  gradle/font-download.gradle) for display/headline/title — the
+  native match for web Georgia. Inter stays body/UI.
+- **Hairlines, not boxes**: story/video/score/game/account rows are
+  hairline-separated with generous padding (20dp screen inset).
+  No card fill, border, or radius on rows; 12dp radius remains only
+  for true panels/dialogs/photos. Section headings sit under a
+  2dp gold rule (web rowhead).
+- **No placeholder art**: a story with no real photo is a clean
+  text row; a failed photo collapses. Real photos carry a
+  "Photo: <source>" credit on the lead and in the reader.
+- **No pills / no floating clutter**: source/original/trust are
+  gold kicker/text lines; section/edition/league nav is quiet text
+  tabs with a gold underline; Save is one quiet text action in the
+  meta row; the bottom nav has no selected pill; the Portal star
+  is flat (no shadow) and labelled in its bar slot; the first-run
+  coach-mark card over the news is retired.
+- **One calm row per action**: settings/portal toggles, account,
+  shelf/news sections are hairline rows; gold primary button +
+  transparent hairline secondary are the only filled/outline pair.
+- Deduplication/freshness behavior is unchanged except Your 60
+  Seconds now takes one slot per story cluster (FollowLogic
+  sameCluster, premium lane B mirror).

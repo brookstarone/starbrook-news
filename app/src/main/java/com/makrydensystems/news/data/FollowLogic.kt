@@ -178,9 +178,77 @@ object FollowLogic {
         return score to reasons
     }
 
+    /* Same story cluster, once (2026-12-14 premium lane B): mirror
+     * of edition.ts sameStoryCluster / web sameCluster, compact.
+     * Your 60 deduped by list position only, so Paul Martin could
+     * fill the briefing from Top + World copies with different
+     * links. Same named person + event class, or shared headline
+     * words, is one briefing slot. */
+    private val CLUSTER_CLASSES = listOf(
+        Regex("""\b(dies|died|dead|death|kills?|killed|passes away|passed away|body found|found dead|tributes?|obituary|mourns?|mourned|mourning|remembered|remembrance|funeral|laid to rest|legacy of)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(resigns?|resigned|resignation|steps? down|stepped down|quits?|ousted|removed from office)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(arrests?|arrested|indicts?|indicted|indictment|charged with|convicts?|convicted|sentenced)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(shooting|gunman|shot dead|opens? fire)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(earthquake|quake|wildfire|hurricane|tornado|explosion|collapse[sd]?|derail\w*)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(wins?|won)\b[^.]{0,40}\b(award|prize|honou?r|medal)\b|\b(honou?red|inducted|named to the)\b""", RegexOption.IGNORE_CASE),
+    )
+    private val CLUSTER_STOP = ("the a an and or of to in on for with at " +
+        "by from as is are was were be been has have had will would can " +
+        "could after before over under new says said say report reports " +
+        "expected meet meets meeting plan plans visit host talks speak " +
+        "announce announced reveal claim today tonight tomorrow yesterday " +
+        "week prime minister president secretary governor senator mayor " +
+        "leader official season episode trailer series movie film show " +
+        "album song deal summit call trip still").split(" ").toSet()
+
+    private fun clusterClass(t: String): Int =
+        CLUSTER_CLASSES.indexOfFirst { it.containsMatchIn(t) }
+
+    private fun clusterWords(t: String): Set<String> =
+        t.lowercase().replace(Regex("[^a-z0-9 ]"), " ").split(Regex("\\s+"))
+            .filter { it.length > 2 && it !in CLUSTER_STOP }.toSet()
+
+    private fun nameBigrams(t: String): Set<String> {
+        val ws = t.replace(Regex("[^A-Za-z'\\s]"), " ")
+            .split(Regex("\\s+")).filter { it.isNotEmpty() }
+            .map { it.removeSuffix("'s").removeSuffix("'S") }
+        val out = mutableSetOf<String>()
+        for (i in 0 until ws.size - 1) {
+            val (x, y) = ws[i] to ws[i + 1]
+            if (Regex("^[A-Z][a-z]{2,}$").matches(x) &&
+                Regex("^[A-Z][a-z]{2,}$").matches(y)) {
+                out += "$x $y".lowercase()
+            }
+        }
+        return out
+    }
+
+    fun sameCluster(a: String, b: String): Boolean {
+        if (a.isBlank() || b.isBlank()) return false
+        fun norm(t: String) = t.lowercase()
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+        if (norm(a) == norm(b)) return true
+        val ca = clusterClass(a); val cb = clusterClass(b)
+        if (ca >= 0 && cb >= 0 && ca != cb) return false
+        val wa = clusterWords(a); val wb = clusterWords(b)
+        val shared = wa.intersect(wb)
+        val bigB = nameBigrams(b)
+        for (g in nameBigrams(a)) {
+            if (g !in bigB) continue
+            if (ca >= 0 || cb >= 0) return true
+            if (shared.any { it !in g.split(" ") }) return true
+        }
+        if (shared.size >= 4) return true
+        val union = wa.size + wb.size - shared.size
+        return shared.size >= 2 && union > 0 &&
+            shared.size.toDouble() / union >= 0.4
+    }
+
     /** Your 60 Seconds: matched first, filled with top stories,
      * every item says why. No follows = top of the edition,
-     * labelled as such, never dressed up as personalized. */
+     * labelled as such, never dressed up as personalized. One
+     * story cluster takes one slot (2026-12-14). */
     fun your60(
         stories: List<Story>,
         follows: List<Follow>,
@@ -197,12 +265,18 @@ object FollowLogic {
                 }.thenByDescending { it.second.published }
                     .thenBy { it.first },
             )
-        val picked = matched.take(limit).toMutableList()
+        val picked = mutableListOf<Triple<Int, Story, BriefingItem>>()
+        for (entry in matched) {
+            if (picked.size >= limit) break
+            if (picked.any { sameCluster(it.second.title, entry.second.title) }) continue
+            picked += entry
+        }
         if (picked.size < limit) {
             val used = picked.map { it.first }.toSet()
             for (entry in scored) {
                 if (picked.size >= limit) break
                 if (entry.first in used) continue
+                if (picked.any { sameCluster(it.second.title, entry.second.title) }) continue
                 picked += Triple(
                     entry.first, entry.second,
                     entry.third.copy(reasons = listOf("Top story")),

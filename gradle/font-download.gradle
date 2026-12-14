@@ -15,7 +15,9 @@
 //   Liberation Sans 2.1.5 (SIL OFL 1.1) — Ubuntu fonts-liberation .deb:
 //     http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-liberation/fonts-liberation_2.1.5-3_all.deb
 //     sha256 065c2ab1abc9108b17d401016dc594b79750904390f095845c93bb06e1153acc
-//     File used: usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf
+//     Files used: usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf
+//     + LiberationSerif-{Regular,Bold}.ttf (premium serif display,
+//     2026-12-14 Build 46 — same pinned .deb, no new source)
 //     (Liberation publishes no release tarball with TTFs — the GitHub
 //     releases carry no assets and the source tarball is .sfd only —
 //     so the canonical distro package is the pinned source. The .deb's
@@ -30,6 +32,8 @@
 //   inter_semibold.ttf  78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3
 //   inter_bold.ttf      288316099b1e0a47a4716d159098005eef7c0066921f34e3200393dbdb01947f
 //   liberation_sans_bold.ttf 3973aa5054fb467dd5627245d3dc82e37bf16fe075756156a570455871351582
+//   liberation_serif_regular.ttf 705903ae1382f0150f115d6f10a30f5b2f3d6ade649c474afe6366c39174fb65
+//   liberation_serif_bold.ttf 9e66c25e20868756bf12eb24a520a4552727c9cd108f577f7ae33e3c0110e39c
 //
 // Wiring (skeleton agent): in app/build.gradle.kts,
 //     apply(from = "$rootDir/gradle/font-download.gradle")
@@ -77,6 +81,8 @@ def expectedFonts = [
     "inter_semibold.ttf"      : "78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3",
     "inter_bold.ttf"          : "288316099b1e0a47a4716d159098005eef7c0066921f34e3200393dbdb01947f",
     "liberation_sans_bold.ttf": "3973aa5054fb467dd5627245d3dc82e37bf16fe075756156a570455871351582",
+    "liberation_serif_regular.ttf": "705903ae1382f0150f115d6f10a30f5b2f3d6ade649c474afe6366c39174fb65",
+    "liberation_serif_bold.ttf": "9e66c25e20868756bf12eb24a520a4552727c9cd108f577f7ae33e3c0110e39c",
 ]
 
 tasks.register("downloadStarBrookFonts") {
@@ -121,8 +127,8 @@ tasks.register("downloadStarBrookFonts") {
             }
         }
 
-        // ---- Liberation Sans Bold 2.1.5 (Ubuntu .deb) ----
-        if (missing.containsKey("liberation_sans_bold.ttf")) {
+        // ---- Liberation Sans Bold + Serif 2.1.5 (Ubuntu .deb) ----
+        if (missing.keySet().any { it.startsWith("liberation_") }) {
             def deb = new File(buildDir, "fonts-liberation_2.1.5-3_all.deb")
             download("http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-liberation/fonts-liberation_2.1.5-3_all.deb", deb)
             verify(deb, "065c2ab1abc9108b17d401016dc594b79750904390f095845c93bb06e1153acc", "fonts-liberation_2.1.5-3_all.deb")
@@ -148,10 +154,16 @@ tasks.register("downloadStarBrookFonts") {
                         "tarfile.open(fileobj=io.BytesIO(d.stream_reader(io.BytesIO(data)).read())).extractall('.')\""
                 }
             }
-            copy {
-                from new File(unpackDir, "usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf")
-                into fontDir
-                rename { "liberation_sans_bold.ttf" }
+            [
+                "LiberationSans-Bold.ttf"   : "liberation_sans_bold.ttf",
+                "LiberationSerif-Regular.ttf": "liberation_serif_regular.ttf",
+                "LiberationSerif-Bold.ttf"  : "liberation_serif_bold.ttf",
+            ].each { src, dest ->
+                copy {
+                    from new File(unpackDir, "usr/share/fonts/truetype/liberation/$src")
+                    into fontDir
+                    rename { dest }
+                }
             }
         }
 

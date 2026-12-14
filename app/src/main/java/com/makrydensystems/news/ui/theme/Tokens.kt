@@ -3,17 +3,18 @@ package com.makrydensystems.news.ui.theme
 import androidx.compose.ui.unit.dp
 
 /**
- * Shared spacing + border tokens (2026-12-01 UI upgrade): one set of
- * numbers for every screen, so a card on Home and a card on Weather
- * never drift apart again. Screens that predate this file use their
- * own literals — migrate them here when they are next touched, never
+ * Shared spacing + border tokens. Premium parity (2026-12-14,
+ * Build 46): generous spacing is the system — a 20dp screen inset
+ * (web premium main padding), hairlines instead of boxes, one calm
+ * row per action. Screens that predate this file use their own
+ * literals — migrate them here when they are next touched, never
  * in a drive-by.
  */
 object StarBrookSpacing {
-    /** Screen edge padding (the feed's 16dp inset). */
-    val screen = 16.dp
+    /** Screen edge padding (web premium: 20px main inset). */
+    val screen = 20.dp
 
-    /** Padding inside a card. */
+    /** Padding inside a panel. */
     val card = 14.dp
 
     /** Gap between sections in a scrolling column. */
