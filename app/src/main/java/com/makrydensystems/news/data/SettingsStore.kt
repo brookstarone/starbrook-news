@@ -38,6 +38,16 @@ class SettingsStore(context: Context) {
         if (e is IOException) emit(emptyPreferences()) else throw e
     }
 
+    /** My StarBrook follows (lane D): the whole follow store as one
+     * JSON string, byte-compatible with web sbFollows and the
+     * news_subs.follows column. Local-first; FollowSync converges. */
+    val followsJsonFlow: Flow<String?> =
+        prefsFlow.map { it[Keys.FOLLOWS_JSON] }.distinctUntilChanged()
+
+    suspend fun setFollowsJson(json: String) {
+        dataStore.edit { it[Keys.FOLLOWS_JSON] = json }
+    }
+
     val editionFlow: Flow<String> =
         prefsFlow.map { it[Keys.EDITION] ?: DEFAULT_EDITION }
 
@@ -294,6 +304,7 @@ class SettingsStore(context: Context) {
 
     private object Keys {
         val EDITION = stringPreferencesKey("edition")
+        val FOLLOWS_JSON = stringPreferencesKey("follows_json")
         val SECTIONS = stringSetPreferencesKey("sections")
         val SECTIONS_MIGRATED_R02 = booleanPreferencesKey("sections_migrated_r02")
         val SECTIONS_MIGRATED_WORLD = booleanPreferencesKey("sections_migrated_world")

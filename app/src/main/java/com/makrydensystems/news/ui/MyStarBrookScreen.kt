@@ -1,0 +1,279 @@
+package com.makrydensystems.news.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.makrydensystems.news.data.FollowLogic
+import com.makrydensystems.news.data.FollowStore
+import com.makrydensystems.news.data.FollowSync
+import com.makrydensystems.news.data.SettingsStore
+import com.makrydensystems.news.data.di.AppContainer
+import com.makrydensystems.news.data.model.Story
+import com.makrydensystems.news.ui.theme.StarBrookColors
+import com.makrydensystems.news.ui.theme.StarBrookType
+import kotlinx.coroutines.launch
+
+/**
+ * My StarBrook (lane D) — app parity with web /my/.
+ * One follow system: sections (mirrored into the existing section
+ * toggles, so home and My StarBrook never disagree), topics, teams,
+ * tickers, places, live stories. Your 60 Seconds is a finite
+ * briefing with a finish line. The Shelf stays the one save spot —
+ * this screen links to it, it does not fork it.
+ * Promise copy is FollowLogic.PROMISE, identical on web and app.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MyStarBrookScreen(
+    container: AppContainer,
+    onStoryClick: (Story) -> Unit,
+    onOpenShelf: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val settings = container.settingsStore
+    val scope = rememberCoroutineScope()
+    val followsJson by settings.followsJsonFlow.collectAsState(initial = null)
+    val stories by container.newsRepository.cachedStoriesFlow()
+        .collectAsState(initial = emptyList())
+    val store = remember(followsJson) { FollowLogic.fromJson(followsJson) }
+    val briefing = remember(stories, store) {
+        FollowLogic.your60(stories, store.follows)
+    }
+    var syncState by remember { mutableStateOf(FollowSync.State.LOCAL) }
+    var draft by remember { mutableStateOf("") }
+    var draftKind by remember { mutableStateOf("topic") }
+
+    val sync = remember {
+        FollowSync(container.okHttpClient, container.portalAuth, settings)
+    }
+    LaunchedEffect(Unit) { syncState = sync.sync() }
+
+    fun persist(next: FollowStore) {
+        scope.launch {
+            settings.setFollowsJson(FollowLogic.toJson(next))
+            syncState = sync.pushCurrent()
+            // Live-story follows also refresh the FCM registration so
+            // follow-story alerts can reach this phone (lane D patch
+            // to FcmRegistrar carries liveSlugs).
+            container.fcmRegistrar.ensureRegistered()
+        }
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .background(StarBrookColors.background)
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Column {
+                Text(
+                    "My StarBrook",
+                    style = StarBrookType.headline,
+                    color = StarBrookColors.textPrimary,
+                )
+                Text(
+                    FollowLogic.PROMISE,
+                    color = StarBrookColors.textSecondary,
+                )
+                Text(
+                    when (syncState) {
+                        FollowSync.State.SYNCED ->
+                            "Signed in — your follows sync to your " +
+                                "Makryden account."
+                        FollowSync.State.UNAVAILABLE ->
+                            "Follows are saved on this device. Account " +
+                                "sync isn't available yet — nothing " +
+                                "was sent."
+                        FollowSync.State.LOCAL ->
+                            "Follows are saved on this device. Sign in " +
+                                "to sync them to your Makryden account."
+                    },
+                    color = StarBrookColors.textSecondary,
+                )
+            }
+        }
+        item {
+            Text(
+                if (briefing.personalized) "Your 60 Seconds"
+                else "Your 60 Seconds — top of the edition",
+                style = StarBrookType.headline,
+                color = StarBrookColors.textPrimary,
+            )
+        }
+        items(briefing.items) { item ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onStoryClick(item.story) }
+                    .padding(vertical = 6.dp),
+            ) {
+                Text(
+                    item.story.title,
+                    color = StarBrookColors.textPrimary,
+                )
+                Text(
+                    item.reasons.joinToString(" · ") +
+                        " — " + item.story.source,
+                    color = StarBrookColors.gold,
+                )
+            }
+        }
+        item {
+            Text(
+                "That's it — you're caught up in about " +
+                    "${briefing.estSeconds} seconds.",
+                color = StarBrookColors.textSecondary,
+            )
+        }
+        item {
+            Text(
+                "Sections",
+                style = StarBrookType.headline,
+                color = StarBrookColors.textPrimary,
+            )
+        }
+        item {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (section in SettingsStore.ALL_SECTIONS.sorted()) {
+                    val on = store.follows.any {
+                        it.kind == "section" && it.id == section
+                    }
+                    Button(
+                        onClick = {
+                            val now = System.currentTimeMillis()
+                            val next = if (on) {
+                                FollowLogic.remove(
+                                    store, "section", section, now,
+                                )
+                            } else {
+                                FollowLogic.add(
+                                    store, "section", section, now,
+                                )
+                            }
+                            // Unify with the existing section toggles:
+                            // following a section turns its home row
+                            // on; unfollowing turns it off. One truth.
+                            scope.launch {
+                                settings.setSectionEnabled(section, !on)
+                            }
+                            persist(next)
+                        },
+                        modifier = Modifier.heightIn(min = 44.dp),
+                    ) {
+                        Text(
+                            (if (on) "✓ " else "") +
+                                (FollowLogic.SECTION_LABELS[section]
+                                    ?: section),
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            Text(
+                "Following",
+                style = StarBrookType.headline,
+                color = StarBrookColors.textPrimary,
+            )
+        }
+        items(store.follows.filter { it.kind != "section" }) { follow ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(follow.label, color = StarBrookColors.textPrimary)
+                Text(
+                    "Unfollow",
+                    color = StarBrookColors.gold,
+                    modifier = Modifier
+                        .clickable {
+                            persist(
+                                FollowLogic.remove(
+                                    store, follow.kind, follow.id,
+                                    System.currentTimeMillis(),
+                                ),
+                            )
+                        }
+                        .padding(8.dp),
+                )
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (kind in listOf("topic", "team", "ticker", "place")) {
+                        Button(
+                            onClick = { draftKind = kind },
+                            modifier = Modifier.heightIn(min = 44.dp),
+                        ) {
+                            Text(
+                                (if (draftKind == kind) "✓ " else "") +
+                                    kind.replaceFirstChar { it.uppercase() },
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    label = { Text("Follow a $draftKind") },
+                    placeholder = {
+                        Text("e.g. Oklahoma City, Lions, AAPL")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+                Button(
+                    onClick = {
+                        val label = draft.trim()
+                        if (label.isNotEmpty()) {
+                            persist(
+                                FollowLogic.add(
+                                    store, draftKind, label,
+                                    System.currentTimeMillis(),
+                                ),
+                            )
+                            draft = ""
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 44.dp),
+                ) { Text("Follow") }
+                Text(
+                    "Tickers you follow join your Markets watchlist. " +
+                        "Saved stories live on your Shelf — the one " +
+                        "save spot.",
+                    color = StarBrookColors.textSecondary,
+                )
+                Button(
+                    onClick = onOpenShelf,
+                    modifier = Modifier.heightIn(min = 44.dp),
+                ) { Text("Open your Shelf") }
+            }
+        }
+    }
+}

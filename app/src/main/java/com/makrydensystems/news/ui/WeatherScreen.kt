@@ -779,6 +779,8 @@ fun WeatherScreen(
     container: AppContainer,
     onPlayVideo: (url: String, title: String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenClosings: () -> Unit = {},
+    onOpenLocal: () -> Unit = {},
 ) {
     val vm: WeatherViewModel = viewModel(
         factory = viewModelFactory {
@@ -1027,6 +1029,11 @@ fun WeatherScreen(
                         color = StarBrookColors.textSecondary,
                     )
                 }
+                // School closings + local by ZIP (Build 45 parity:
+                // same APIs/ZIP as the website, honesty states in
+                // the cards themselves).
+                ClosingsCard(container) { onOpenClosings() }
+                LocalCard(container) { onOpenLocal() }
                 // Per-ZIP midday video.
                 if (s.videoExists) {
                     val today = LocalDate.now(ZoneId.of("America/Chicago")).toString()

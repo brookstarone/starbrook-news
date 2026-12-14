@@ -33,6 +33,10 @@ object StarBrookApi {
      * Sports scoreboard uses (one cached ESPN fetch for every
      * reader). App parity, 2026-12-13. */
     const val SCORES_PROXY = "https://starbrooknews.com/api/scores"
+    /** School closings + local-by-ZIP edge APIs — the same ones
+     * the website uses (Build 45 parity, 2026-12-14). */
+    const val CLOSINGS_API = "https://starbrooknews.com/api/school-closings"
+    const val LOCAL_API = "https://starbrooknews.com/api/local"
     const val PORTAL_SITE = "https://makrydensystems.com"
     val SUPABASE_ANON_KEY: String get() = BuildConfig.SUPABASE_ANON_KEY
 

@@ -43,6 +43,7 @@ object StarBrookRoutes {
     const val WEATHER = "weather"
     const val SAVED = "saved"
     const val SETTINGS = "settings"
+    const val MY = "my" // My StarBrook (lane D)
 }
 
 /**

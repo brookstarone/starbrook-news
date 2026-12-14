@@ -105,7 +105,15 @@ class FcmRegistrar(
             val morning = settings.notifyMorningFlow.first()
             val evening = settings.notifyEveningFlow.first()
             val weather = settings.notifyWeatherFlow.first()
-            if (!breaking && !morning && !evening && !weather) {
+            // Lane D: followed live stories keep the registration
+            // alive even when every edition toggle is off.
+            val liveSlugs = com.makrydensystems.news.data.FollowLogic
+                .fromJson(settings.followsJsonFlow.first())
+                .follows.filter { it.kind == "story" && it.alerts }
+                .map { it.id }
+            if (!breaking && !morning && !evening && !weather &&
+                liveSlugs.isEmpty()
+            ) {
                 return@withContext unregisterStored()
             }
             val kinds = buildList {
@@ -113,10 +121,11 @@ class FcmRegistrar(
                 if (morning) add("morning")
                 if (evening) add("evening")
                 if (weather) add("weather")
+                if (liveSlugs.isNotEmpty()) add("live")
             }
             val token = currentToken() ?: return@withContext false
             val zip = settings.zipFlow.first()
-            register(token, zip, kinds)
+            register(token, zip, kinds, liveSlugs)
         } catch (e: Exception) {
             Log.w(TAG, "ensureRegistered failed", e)
             false
@@ -129,7 +138,12 @@ class FcmRegistrar(
      * [kinds] is the current toggle state, 1:1 with the app's
      * Settings toggles.
      */
-    suspend fun register(token: String, zip: String?, kinds: List<String>): Boolean =
+    suspend fun register(
+        token: String,
+        zip: String?,
+        kinds: List<String>,
+        liveSlugs: List<String> = emptyList(),
+    ): Boolean =
         withContext(Dispatchers.IO) {
             if (!StarBrookApi.SUPABASE_ANON_KEY.isNotBlank()) {
                 Log.w(TAG, "no anon key — FCM registration unavailable in this build")
@@ -139,6 +153,11 @@ class FcmRegistrar(
                 put("token", token)
                 if (!zip.isNullOrBlank()) put("zip", zip.trim())
                 put("kinds", JSONArray(kinds))
+                // Lane D: server stores these on the token row and
+                // the live sender pushes only to followers of the
+                // slug. Always sent (even empty) so unfollow
+                // converges server-side.
+                put("liveSlugs", JSONArray(liveSlugs))
                 put("platform", "android")
             }
             val request = Request.Builder()

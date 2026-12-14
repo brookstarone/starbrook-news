@@ -5,6 +5,8 @@ import androidx.room.Room
 import com.makrydensystems.news.data.NewsRepository
 import com.makrydensystems.news.data.NewsRepositoryImpl
 import com.makrydensystems.news.data.ScoresRepository
+import com.makrydensystems.news.data.ClosingsRepository
+import com.makrydensystems.news.data.LocalRepository
 import com.makrydensystems.news.data.PortalAuth
 import com.makrydensystems.news.data.PortalRepository
 import com.makrydensystems.news.data.SettingsStore
@@ -95,6 +97,11 @@ class AppContainer(context: Context) {
     // Live scoreboard (app parity 2026-12-13): /api/scores proxy +
     // ESPN fallback, shared OkHttp client.
     val scoresRepository: ScoresRepository = ScoresRepository(okHttpClient)
+
+    // School closings + local by ZIP (Build 45): same edge APIs
+    // as the website, shared OkHttp client.
+    val closingsRepository: ClosingsRepository = ClosingsRepository(okHttpClient)
+    val localRepository: LocalRepository = LocalRepository(okHttpClient)
 
     val weatherRepository: WeatherRepository =
         WeatherRepositoryImpl(okHttpClient, settingsStore)

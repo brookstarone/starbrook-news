@@ -202,6 +202,7 @@ private fun NotificationToggleRow(
 fun SettingsScreen(
     container: AppContainer,
     modifier: Modifier = Modifier,
+    onOpenMy: () -> Unit = {},
 ) {
     val vm: SettingsViewModel = viewModel(
         factory = viewModelFactory { initializer { SettingsViewModel(container.settingsStore) } },
@@ -276,6 +277,25 @@ fun SettingsScreen(
             style = StarBrookType.bodySmall,
             color = StarBrookColors.textSecondary,
         )
+        Spacer(modifier = Modifier.height(12.dp))
+        SectionHeader(title = "My StarBrook")
+        Text(
+            text = "Follow sections, topics, teams and places for Your 60 Seconds — a finite briefing with a finish line. Follows personalize your briefing, never your price.",
+            style = StarBrookType.bodySmall,
+            color = StarBrookColors.textSecondary,
+        )
+        Surface(
+            shape = StarBrookShapes.chip,
+            color = StarBrookColors.gold,
+            modifier = Modifier.clickable { onOpenMy() },
+        ) {
+            Text(
+                text = "Open My StarBrook",
+                style = StarBrookType.label,
+                color = StarBrookColors.onGold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
         Spacer(modifier = Modifier.height(12.dp))
         SectionHeader(title = "Reading edition")
         Text(

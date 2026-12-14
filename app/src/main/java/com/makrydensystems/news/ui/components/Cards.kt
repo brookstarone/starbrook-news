@@ -394,7 +394,7 @@ fun FeaturedCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                TrustBadge(outletCount = gatedOutletCount(story))
+                TrustReceipts(story = story, onOutletClick = { onClick() }, verify = true)
                 if (onBookmarkClick != null) {
                     SaveButton(isSaved = isSaved, onClick = onBookmarkClick, signedIn = signedIn)
                 }
@@ -512,7 +512,7 @@ fun NewsCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            TrustBadge(outletCount = gatedOutletCount(story))
+            TrustReceipts(story = story, onOutletClick = { onClick() })
             if (onBookmarkClick != null) {
                 SaveButton(isSaved = isSaved, onClick = onBookmarkClick, signedIn = signedIn)
             }

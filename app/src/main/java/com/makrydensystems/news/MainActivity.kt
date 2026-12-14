@@ -41,11 +41,14 @@ import com.makrydensystems.news.data.push.NotificationChannels
 import com.makrydensystems.news.data.push.StarBrookMessagingService
 import com.makrydensystems.news.ui.HomeScreen
 import com.makrydensystems.news.ui.ReadScreen
+import com.makrydensystems.news.ui.MyStarBrookScreen
 import com.makrydensystems.news.ui.SavedScreen
 import com.makrydensystems.news.ui.SearchScreen
 import com.makrydensystems.news.ui.SettingsScreen
 import com.makrydensystems.news.ui.VideoScreen
 import com.makrydensystems.news.ui.WeatherScreen
+import com.makrydensystems.news.ui.ClosingsScreen
+import com.makrydensystems.news.ui.LocalScreen
 import com.makrydensystems.news.ui.components.AppUpdateDialog
 import com.makrydensystems.news.ui.components.PortalCoachMark
 import com.makrydensystems.news.ui.components.PortalHubScreen
@@ -346,7 +349,17 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
                                 "&title=${Uri.encode(title)}",
                         )
                     },
+                    onOpenClosings = { navController.navigate("closings") },
+                    onOpenLocal = { navController.navigate("local") },
                 )
+            }
+            // School closings + local by ZIP (Build 45): reached
+            // from the Weather tab cards, no new bottom-nav tab.
+            composable("closings") {
+                ClosingsScreen(container = container)
+            }
+            composable("local") {
+                LocalScreen(container = container)
             }
             composable(StarBrookRoutes.SAVED) {
                 SavedScreen(
@@ -361,7 +374,27 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
                 )
             }
             composable(StarBrookRoutes.SETTINGS) {
-                SettingsScreen(container = container)
+                SettingsScreen(container = container, onOpenMy = { navController.navigate(StarBrookRoutes.MY) { launchSingleTop = true } })
+            }
+            // My StarBrook (lane D): follows + Your 60 Seconds.
+            // Reachable from the drawer/bottom nav entry the landing
+            // merge adds next to Saved; route name matches web /my/.
+            composable(StarBrookRoutes.MY) {
+                MyStarBrookScreen(
+                    container = container,
+                    onStoryClick = { story ->
+                        navController.navigate(
+                            "story?link=${Uri.encode(story.link)}" +
+                                "&title=${Uri.encode(story.title)}",
+                        )
+                    },
+                    onOpenShelf = {
+                        navController.navigate(StarBrookRoutes.SAVED) {
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                )
             }
             composable(
                 route = PORTAL_ROUTE,
