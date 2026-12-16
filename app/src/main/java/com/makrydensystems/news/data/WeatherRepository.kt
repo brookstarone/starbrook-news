@@ -360,8 +360,8 @@ class WeatherRepositoryImpl(
     override suspend fun weatherVideoExists(zip: String, date: String, slot: String): Boolean =
         withContext(Dispatchers.IO) {
             if (zip.isBlank()) return@withContext false
-            val url = StarBrookApi.STORAGE_BASE +
-                "news-videos/weather/$slot-$zip-$date.mp4"
+            val url = StarBrookApi.MEDIA_BASE +
+                "weather/$slot-$zip-$date.mp4"
             val request = Request.Builder()
                 .url(url)
                 .head()

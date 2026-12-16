@@ -11,7 +11,7 @@
 // clean clone build identically to a machine that already has it.
 //
 // Pinned source (verified 2026-11-19):
-//   https://bamrgsjgvakyucyqtwlg.supabase.co/storage/v1/object/public/news-videos/app-icon/ic_launcher_foreground_sbn.png
+//   https://media.starbrooknews.com/app-icon/ic_launcher_foreground_sbn.png
 //   sha256 69913c6034cce1a5e6d66e9a5ec705798ae7e7ea437e50dbfa4ec55b45512f21
 //   Rendered from ~/workspace/sbn-logos/sbn-emblem-v3.png (1600x1600
 //   transparent): the emblem scaled to 288x288 (72dp) centred on a
@@ -34,7 +34,7 @@
 import java.security.MessageDigest
 
 def iconFile = file("$projectDir/src/main/res/drawable/ic_launcher_foreground_sbn.png")
-def iconUrl = "https://bamrgsjgvakyucyqtwlg.supabase.co/storage/v1/object/public/news-videos/app-icon/ic_launcher_foreground_sbn.png"
+def iconUrl = "https://media.starbrooknews.com/app-icon/ic_launcher_foreground_sbn.png"
 def iconSha256 = "69913c6034cce1a5e6d66e9a5ec705798ae7e7ea437e50dbfa4ec55b45512f21"
 
 // Canonical SBN lockup (web masthead asset, 2200x1000) and emblem
@@ -44,10 +44,10 @@ def iconSha256 = "69913c6034cce1a5e6d66e9a5ec705798ae7e7ea437e50dbfa4ec55b45512f
 // 2026-12-13: hosted hashes match the canonical sbn-logos files
 // byte-for-byte. drawable-nodpi: no density scaling of brand art.
 def lockupFile = file("$projectDir/src/main/res/drawable-nodpi/sbn_lockup.png")
-def lockupUrl = "https://bamrgsjgvakyucyqtwlg.supabase.co/storage/v1/object/public/news-videos/og/sbn-lockup.png"
+def lockupUrl = "https://media.starbrooknews.com/og/sbn-lockup.png"
 def lockupSha256 = "f32acd8440230b1b14d16e394364459879fc1016a040f423888ba367ad426bef"
 def emblemFile = file("$projectDir/src/main/res/drawable-nodpi/sbn_emblem.png")
-def emblemUrl = "https://bamrgsjgvakyucyqtwlg.supabase.co/storage/v1/object/public/news-videos/og/sbn-emblem-v3-240.png"
+def emblemUrl = "https://media.starbrooknews.com/og/sbn-emblem-v3-240.png"
 def emblemSha256 = "a296493e72e2556857f9bc80baa550bd5760052abf401938a472925a64a699e6"
 
 def sha256File(File f) {

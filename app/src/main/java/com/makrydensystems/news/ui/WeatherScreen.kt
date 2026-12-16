@@ -1034,8 +1034,8 @@ fun WeatherScreen(
                 // Per-ZIP midday video.
                 if (s.videoExists) {
                     val today = LocalDate.now(ZoneId.of("America/Chicago")).toString()
-                    val videoUrl = StarBrookApi.STORAGE_BASE +
-                        "news-videos/weather/midday-${s.zip}-$today.mp4"
+                    val videoUrl = StarBrookApi.MEDIA_BASE +
+                        "weather/midday-${s.zip}-$today.mp4"
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier

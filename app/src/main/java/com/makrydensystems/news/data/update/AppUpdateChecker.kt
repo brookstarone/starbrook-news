@@ -41,7 +41,7 @@ import java.security.MessageDigest
 // SCOPE: app builds ONLY. This reads one version manifest and compares
 // one versionCode — content updates (editions, flashes) never trigger
 // it, and a content fetch never touches this state.
-private const val UPDATE_MANIFEST_URL_SUFFIX = "news-videos/app-update.json"
+private const val UPDATE_MANIFEST_URL_SUFFIX = "app-update.json"
 private const val CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000 // once a day
 private const val APK_FILE_NAME = "starbrook-news-update.apk"
 
@@ -272,7 +272,7 @@ class AppUpdateChecker(
 
     private fun fetchManifest(): AppUpdateManifest {
         val request = Request.Builder()
-            .url(StarBrookApi.STORAGE_BASE + UPDATE_MANIFEST_URL_SUFFIX)
+            .url(StarBrookApi.MEDIA_BASE + UPDATE_MANIFEST_URL_SUFFIX)
             .header("User-Agent", "StarBrookNews/1.0 (Android)")
             .build()
         client.newCall(request).execute().use { response ->

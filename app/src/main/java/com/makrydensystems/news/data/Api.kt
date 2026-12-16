@@ -8,15 +8,18 @@ import com.makrydensystems.news.BuildConfig
  * TODO.md and is NOT built here).
  */
 object StarBrookApi {
+    /** News-editions JSON only — stays on Supabase (backend/editions). */
     const val STORAGE_BASE = "https://bamrgsjgvakyucyqtwlg.supabase.co/storage/v1/object/public/"
+    /** All news-videos media — Cloudflare R2 (Dec 16 2026 egress move). */
+    const val MEDIA_BASE = "https://media.starbrooknews.com/"
     const val RSS_URL = "https://bamrgsjgvakyucyqtwlg.supabase.co/functions/v1/news-rss"
 
     /** Full URL for a news-videos bucket file, e.g. "2026-11-19-morning.mp4". */
-    fun videoUrl(file: String): String = STORAGE_BASE + "news-videos/" + file
+    fun videoUrl(file: String): String = MEDIA_BASE + file
 
     /** Full URL for a news-videos poster file. */
     fun posterUrl(poster: String?): String? =
-        poster?.takeIf { it.isNotBlank() }?.let { STORAGE_BASE + "news-videos/" + it }
+        poster?.takeIf { it.isNotBlank() }?.let { MEDIA_BASE + it }
 
     // --- Makryden portal (Supabase project "makryden", same as the web
     // portal at makryden-systems.com/account/). Mirrors

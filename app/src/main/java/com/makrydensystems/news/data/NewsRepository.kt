@@ -1004,7 +1004,7 @@ class NewsRepositoryImpl(
     }
 
     private suspend fun refreshVideos() {
-        val url = StarBrookApi.STORAGE_BASE + "news-videos/news-briefing-manifest.json"
+        val url = StarBrookApi.MEDIA_BASE + "news-briefing-manifest.json"
         val videos = json.decodeFromString<ManifestResponse>(getText(url)).videos
             // R-40: the manifest position is the within-day order —
             // every video of one day shares the date string.
