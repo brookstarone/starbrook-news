@@ -46,6 +46,7 @@ import com.makrydensystems.news.data.model.isPlausibleStoryPublished
 import com.makrydensystems.news.data.model.Breaking
 import com.makrydensystems.news.data.model.Story
 import com.makrydensystems.news.openWebUrl
+import com.makrydensystems.news.ui.components.CadeShieldedImage
 import com.makrydensystems.news.ui.components.EmptyState
 import com.makrydensystems.news.ui.components.ErrorState
 import com.makrydensystems.news.ui.components.GoldOriginalBadge
@@ -720,22 +721,30 @@ private fun StoryHero(imageUrl: String?, title: String) {
         // screen; the width shrinks with it so the aspect is kept.
         val heroHeight = if (portraitRatio != null) minOf(naturalHeight, 480.dp) else naturalHeight
         val heroWidth = if (portraitRatio != null) heroHeight * ratio else maxWidth
-        Box(
+        // CADE Shield: label-only by default; blur only if reader chose it.
+        CadeShieldedImage(
+            imageUrl,
+            title,
             modifier = Modifier
                 .width(heroWidth)
-                .height(heroHeight)
-                .clip(StarBrookShapes.card)
-                .border(1.dp, StarBrookColors.border, StarBrookShapes.card),
-            contentAlignment = Alignment.Center,
-        ) {
-            LiveStarMark(size = 48.dp)
-            if (!imageUrl.isNullOrBlank()) {
-                Image(
-                    painter = painter,
-                    contentDescription = title,
-                    contentScale = if (portraitRatio != null) ContentScale.Fit else ContentScale.Crop,
-                    modifier = Modifier.matchParentSize(),
-                )
+                .height(heroHeight),
+        ) { shieldModifier ->
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(StarBrookShapes.card)
+                    .border(1.dp, StarBrookColors.border, StarBrookShapes.card),
+                contentAlignment = Alignment.Center,
+            ) {
+                LiveStarMark(size = 48.dp)
+                if (!imageUrl.isNullOrBlank()) {
+                    Image(
+                        painter = painter,
+                        contentDescription = title,
+                        contentScale = if (portraitRatio != null) ContentScale.Fit else ContentScale.Crop,
+                        modifier = Modifier.matchParentSize().then(shieldModifier),
+                    )
+                }
             }
         }
     }

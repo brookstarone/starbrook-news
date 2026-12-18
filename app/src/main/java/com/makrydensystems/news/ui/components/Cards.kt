@@ -75,18 +75,22 @@ private fun StoryImage(
     if (imageUrl.isNullOrBlank()) return
     var failed by remember(imageUrl) { mutableStateOf(false) }
     if (failed) return
-    Box(
-        modifier = modifier
-            .clip(StarBrookShapes.cardImage)
-            .background(StarBrookColors.surfaceVariant),
-    ) {
-        AsyncImage(
-            model = imageUrl,
-            contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
-            onError = { failed = true },
-            modifier = Modifier.matchParentSize(),
-        )
+    // CADE Shield: label-only by default; blur only if reader chose it.
+    CadeShieldedImage(imageUrl, contentDescription, modifier = modifier) { shieldModifier ->
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(StarBrookShapes.cardImage)
+                .background(StarBrookColors.surfaceVariant),
+        ) {
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                onError = { failed = true },
+                modifier = Modifier.matchParentSize().then(shieldModifier),
+            )
+        }
     }
 }
 

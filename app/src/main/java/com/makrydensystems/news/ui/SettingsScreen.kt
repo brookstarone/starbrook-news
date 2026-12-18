@@ -46,6 +46,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.makrydensystems.news.BuildConfig
+import com.makrydensystems.news.data.CadeShieldDetector
 import com.makrydensystems.news.data.SettingsStore
 import com.makrydensystems.news.data.di.AppContainer
 import com.makrydensystems.news.data.di.PushModule
@@ -78,6 +79,12 @@ private class SettingsViewModel(private val store: SettingsStore) : ViewModel() 
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val notifyWeather = store.notifyWeatherFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val cadeShieldMode = store.cadeShieldModeFlow
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            CadeShieldDetector.Mode.LABEL,
+        )
 
     fun setEdition(e: String) = viewModelScope.launch { store.setEdition(e) }
     fun setSection(s: String, on: Boolean) =
@@ -95,6 +102,8 @@ private class SettingsViewModel(private val store: SettingsStore) : ViewModel() 
     suspend fun setNotifyMorning(on: Boolean) { store.setNotifyMorning(on) }
     suspend fun setNotifyEvening(on: Boolean) { store.setNotifyEvening(on) }
     suspend fun setNotifyWeather(on: Boolean) { store.setNotifyWeather(on) }
+    fun setCadeShieldMode(m: CadeShieldDetector.Mode) =
+        viewModelScope.launch { store.setCadeShieldMode(m) }
 
     init {
         // Mirror every notification toggle into PushModule's in-memory
@@ -222,6 +231,7 @@ fun SettingsScreen(
     val notifyMorning by vm.notifyMorning.collectAsState()
     val notifyEvening by vm.notifyEvening.collectAsState()
     val notifyWeather by vm.notifyWeather.collectAsState()
+    val cadeMode by vm.cadeShieldMode.collectAsState()
     var zipInput by remember(zip) { mutableStateOf(zip.orEmpty()) }
     var zipError by remember { mutableStateOf<String?>(null) }
 
@@ -440,6 +450,29 @@ fun SettingsScreen(
             description = "Severe weather warnings and rain starting soon, for your ZIP code. Tapping it opens Weather.",
             checked = notifyWeather,
             onChange = { applyNotifyToggle(vm::setNotifyWeather, it) },
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        SectionHeader(title = "CADE Shield — AI photo guard")
+        Text(
+            text = "Checks photo credentials and labels on your device only. " +
+                "Nothing is uploaded, and no photo is ever removed.",
+            style = StarBrookType.bodySmall,
+            color = StarBrookColors.textSecondary,
+        )
+        ToggleRow(
+            "Label likely AI photos",
+            cadeMode == CadeShieldDetector.Mode.LABEL,
+            onChange = { if (it) vm.setCadeShieldMode(CadeShieldDetector.Mode.LABEL) },
+        )
+        ToggleRow(
+            "Blur until I tap",
+            cadeMode == CadeShieldDetector.Mode.BLUR,
+            onChange = { if (it) vm.setCadeShieldMode(CadeShieldDetector.Mode.BLUR) },
+        )
+        ToggleRow(
+            "Off",
+            cadeMode == CadeShieldDetector.Mode.OFF,
+            onChange = { if (it) vm.setCadeShieldMode(CadeShieldDetector.Mode.OFF) },
         )
         Spacer(modifier = Modifier.height(12.dp))
         SectionHeader(

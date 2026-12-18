@@ -76,6 +76,14 @@ class SettingsStore(context: Context) {
     val notifyWeatherFlow: Flow<Boolean> =
         prefsFlow.map { it[Keys.NOTIFY_WEATHER] ?: false }
 
+    // CADE Shield reader guard: LABEL is the default — label only,
+    // never block/remove a photo. BLUR is reader-chosen, OFF is off.
+    val cadeShieldModeFlow: Flow<CadeShieldDetector.Mode> =
+        prefsFlow.map {
+            runCatching { CadeShieldDetector.Mode.valueOf(it[Keys.CADE_SHIELD_MODE] ?: "LABEL") }
+                .getOrDefault(CadeShieldDetector.Mode.LABEL)
+        }.distinctUntilChanged()
+
     // --- Portal Hub (Concept B) ---
     // Newsroom email prefs — the news_subs row (portal news.js). These
     // are the EMAIL edition prefs, deliberately separate from the
@@ -275,6 +283,10 @@ class SettingsStore(context: Context) {
         dataStore.edit { it[Keys.NOTIFY_WEATHER] = enabled }
     }
 
+    suspend fun setCadeShieldMode(mode: CadeShieldDetector.Mode) {
+        dataStore.edit { it[Keys.CADE_SHIELD_MODE] = mode.name }
+    }
+
     suspend fun setFcmToken(token: String) {
         dataStore.edit { it[Keys.FCM_TOKEN] = token }
     }
@@ -330,6 +342,7 @@ class SettingsStore(context: Context) {
         val LAST_SEEN_BREAKING_VIDEO_ID = stringPreferencesKey("last_seen_breaking_video_id")
         val LAST_APP_UPDATE_CHECK_MS = longPreferencesKey("last_app_update_check_ms")
         val DISMISSED_APP_UPDATE_VERSION = intPreferencesKey("dismissed_app_update_version")
+        val CADE_SHIELD_MODE = stringPreferencesKey("cade_shield_mode")
     }
 
     companion object {

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -35,6 +36,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.makrydensystems.news.data.CadeShieldDetector
 import com.makrydensystems.news.data.StarBrookApi
 import com.makrydensystems.news.data.di.AppContainer
 import com.makrydensystems.news.data.push.NotificationChannels
@@ -50,6 +52,7 @@ import com.makrydensystems.news.ui.WeatherScreen
 import com.makrydensystems.news.ui.ClosingsScreen
 import com.makrydensystems.news.ui.LocalScreen
 import com.makrydensystems.news.ui.components.AppUpdateDialog
+import com.makrydensystems.news.ui.components.LocalCadeShieldMode
 import com.makrydensystems.news.ui.components.PortalCoachMark
 import com.makrydensystems.news.ui.components.PortalHubScreen
 import com.makrydensystems.news.ui.components.PortalStarButton
@@ -226,6 +229,12 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
     fun dismissPortalHint() {
         scope.launch { container.settingsStore.setPortalHintSeen() }
     }
+
+    // CADE Shield reader guard: mode provided once, LABEL default.
+    val cadeMode by container.settingsStore.cadeShieldModeFlow
+        .collectAsState(initial = CadeShieldDetector.Mode.LABEL)
+
+    CompositionLocalProvider(LocalCadeShieldMode provides cadeMode) {
 
     Scaffold(
         topBar = {
@@ -476,4 +485,5 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
         onLater = { scope.launch { updateChecker.dismissUpdate() } },
         onHide = { updateChecker.hidePrompt() },
     )
+    } // CompositionLocalProvider(LocalCadeShieldMode)
 }
