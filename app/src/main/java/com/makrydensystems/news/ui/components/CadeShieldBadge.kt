@@ -141,7 +141,7 @@ fun CadeShieldedImage(
                     }
                     .padding(horizontal = 9.dp, vertical = 3.dp)
                     .semantics {
-                        contentDescription =
+                        this.contentDescription =
                             "CADE Shield: this image is ${v.level} AI-generated, " +
                             "$pct percent confidence. ${v.reasons.joinToString(". ")}" +
                             if (blurred) ". Tap to reveal the photo." else ". Tap for details."

@@ -731,7 +731,7 @@ private fun StoryHero(imageUrl: String?, title: String) {
         ) { shieldModifier ->
             Box(
                 modifier = Modifier
-                    .matchParentSize()
+                    .fillMaxSize()
                     .clip(StarBrookShapes.card)
                     .border(1.dp, StarBrookColors.border, StarBrookShapes.card),
                 contentAlignment = Alignment.Center,
