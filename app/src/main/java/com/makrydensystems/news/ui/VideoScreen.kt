@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -181,7 +182,7 @@ fun VideoScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(480.dp)
-                        .androidx.compose.ui.draw.clip(StarBrookShapes.card)
+                        .clip(StarBrookShapes.card)
                         .background(StarBrookColors.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {

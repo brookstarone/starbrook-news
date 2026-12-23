@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import com.makrydensystems.news.data.MarketsData
 import com.makrydensystems.news.data.model.Story
 import com.makrydensystems.news.ui.theme.StarBrookBorders
