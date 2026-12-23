@@ -8,11 +8,13 @@ import com.makrydensystems.news.BuildConfig
  * TODO.md and is NOT built here).
  */
 object StarBrookApi {
-    /** News-editions JSON only — stays on Supabase (backend/editions). */
-    const val STORAGE_BASE = "https://bamrgsjgvakyucyqtwlg.supabase.co/storage/v1/object/public/"
+    /** Editions JSON — Cloudflare R2 (Dec 22 2026: Supabase egress
+     * restriction 402'd every edition fetch; R2 editions/ is source
+     * of truth, mirror verified 5/5). */
+    const val STORAGE_BASE = "https://media.starbrooknews.com/"
     /** All news-videos media — Cloudflare R2 (Dec 16 2026 egress move). */
     const val MEDIA_BASE = "https://media.starbrooknews.com/"
-    const val RSS_URL = "https://bamrgsjgvakyucyqtwlg.supabase.co/functions/v1/news-rss"
+    const val RSS_URL = "https://starbrooknews.com/rss.xml"
 
     /** Full URL for a news-videos bucket file, e.g. "2026-11-19-morning.mp4". */
     fun videoUrl(file: String): String = MEDIA_BASE + file

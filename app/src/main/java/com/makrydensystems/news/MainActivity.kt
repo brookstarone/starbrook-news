@@ -166,8 +166,8 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
     // — a failure never blocks the UI, and the next cold start retries.
     val appContext = LocalContext.current.applicationContext
     LaunchedEffect(Unit) {
-        NotificationChannels.createChannels(appContext)
-        container.fcmRegistrar.ensureRegistered()
+        runCatching { NotificationChannels.createChannels(appContext) }
+        runCatching { container.fcmRegistrar.ensureRegistered() }
         // R-44 (2026-11-25): restore the portal session on cold start,
         // not only when the Hub opens — a non-remembered session must
         // not survive a restart looking signed in until the user opens
@@ -184,7 +184,7 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
     val updateChecker = container.appUpdateChecker
     val updateState by updateChecker.state.collectAsState()
     LaunchedEffect(Unit) {
-        updateChecker.monitorUpdates()
+        runCatching { updateChecker.monitorUpdates() }
     }
     // Notification tap: navigate to the pushed route once, then clear
     // it so a recomposition does not re-navigate. The route was already

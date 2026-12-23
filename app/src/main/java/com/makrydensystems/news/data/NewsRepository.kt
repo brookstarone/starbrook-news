@@ -35,7 +35,7 @@ import java.io.IOException
 // Public endpoints (all verified live 2026-11-19, ~12:51–12:55 CST).
 // Base URLs live in StarBrookApi — never duplicated here.
 // ---------------------------------------------------------------------------
-private const val EDITIONS_BASE = "news-editions/"
+private const val EDITIONS_BASE = "editions/"
 private const val NEWS_USER_AGENT = "StarBrookNews/1.0 (Android)"
 private const val BREAKING_FRESH_MS = 6L * 60 * 60 * 1000 // web rule: 6 hours from detectedAt
 private const val LATEST_FRESH_MS = 2L * 60 * 60 * 1000 // web rule: 2 hours from builtAt

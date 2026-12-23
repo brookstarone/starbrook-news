@@ -79,6 +79,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -174,7 +175,10 @@ private class HomeViewModel(
         // repository bounds it (top 8, two at a time, cache-skipping);
         // a re-emit with the same links is a no-op there.
         viewModelScope.launch {
-            editionLoad.collect { load ->
+            // Guarded: an upstream edition failure (empty cache +
+            // dead backend) must never kill viewModelScope — the
+            // stories flow surfaces it as ErrorState instead.
+            editionLoad.catch { }.collect { load ->
                 runCatching {
                     repo.prefetchArticleBodies(
                         load.stories.mapNotNull { story ->
@@ -188,6 +192,7 @@ private class HomeViewModel(
     }
 
     val editionSource: StateFlow<String?> = editionLoad
+        .catch { emit(EditionLoad(emptyList(), edition.value)) }
         .map { it.sourceEdition }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
