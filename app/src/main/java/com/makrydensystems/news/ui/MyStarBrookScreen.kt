@@ -63,7 +63,10 @@ fun MyStarBrookScreen(
     val briefing = remember(stories, store) {
         FollowLogic.your60(stories, store.follows)
     }
-    var syncState by remember { mutableStateOf(FollowSync.State.LOCAL) }
+    // CHECKING, not LOCAL: claiming "sign in to sync" for the first
+    // second — before the account check answers — was a false state
+    // for every signed-in reader.
+    var syncState by remember { mutableStateOf(FollowSync.State.CHECKING) }
     var draft by remember { mutableStateOf("") }
     var draftKind by remember { mutableStateOf("topic") }
 
@@ -104,13 +107,16 @@ fun MyStarBrookScreen(
                 )
                 Text(
                     when (syncState) {
+                        FollowSync.State.CHECKING ->
+                            "Follows are saved on this device. " +
+                                "Checking account sync…"
                         FollowSync.State.SYNCED ->
                             "Signed in — your follows sync to your " +
                                 "Makryden account."
                         FollowSync.State.UNAVAILABLE ->
                             "Follows are saved on this device. Account " +
-                                "sync isn't available yet — nothing " +
-                                "was sent."
+                                "sync couldn't finish just now — they'll " +
+                                "sync next time it can reach your account."
                         FollowSync.State.LOCAL ->
                             "Follows are saved on this device. Sign in " +
                                 "to sync them to your Makryden account."

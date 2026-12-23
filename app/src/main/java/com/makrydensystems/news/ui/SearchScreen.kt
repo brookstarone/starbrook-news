@@ -1,7 +1,6 @@
 package com.makrydensystems.news.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,8 +14,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -27,7 +24,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -40,10 +36,13 @@ import com.makrydensystems.news.data.di.AppContainer
 import com.makrydensystems.news.data.model.Story
 import com.makrydensystems.news.ui.components.EmptyState
 import com.makrydensystems.news.ui.components.NewsCard
+import com.makrydensystems.news.ui.components.BackLink
 import com.makrydensystems.news.ui.components.PortalOutlineButton
+import com.makrydensystems.news.ui.components.StarBrookPageHeader
+import com.makrydensystems.news.ui.components.StarBrookTextField
 import com.makrydensystems.news.ui.components.Scoreboard
 import com.makrydensystems.news.ui.theme.StarBrookColors
-import com.makrydensystems.news.ui.theme.StarBrookShapes
+import com.makrydensystems.news.ui.theme.StarBrookSpacing
 import com.makrydensystems.news.ui.theme.StarBrookType
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -191,49 +190,33 @@ fun SearchScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = StarBrookSpacing.screen),
+            // Rows carry their own air (Build 51 rhythm).
+            verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.stackTight),
         ) {
+            item { BackLink(onBack = onBack) }
             item {
-                // Navigation only (2026-12-01): "‹ Back" is a gold text
-                // link here, exactly like the reader and the video
-                // screen — the old outlined button was the odd one out.
-                // Same onClick.
-                Text(
-                    text = "‹ Back",
-                    style = StarBrookType.label,
-                    color = StarBrookColors.gold,
-                    modifier = Modifier
-                        .padding(vertical = 12.dp)
-                        .clickable(onClick = onBack),
+                StarBrookPageHeader(
+                    title = "Search",
+                    subtitle = "Names, places and topics from today's editions, live.",
                 )
             }
             item {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(StarBrookSpacing.stack),
+                    modifier = Modifier.padding(top = StarBrookSpacing.stackLoose),
                 ) {
-                    OutlinedTextField(
+                    StarBrookTextField(
                         value = query,
                         onValueChange = { vm.query.value = it },
-                        placeholder = { Text("Search stories…", color = StarBrookColors.textSecondary) },
-                        singleLine = true,
+                        placeholder = "Search stories\u2026",
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        shape = StarBrookShapes.chip,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = StarBrookColors.gold,
-                            unfocusedBorderColor = StarBrookColors.border,
-                            focusedTextColor = StarBrookColors.textPrimary,
-                            unfocusedTextColor = StarBrookColors.textPrimary,
-                            cursorColor = StarBrookColors.gold,
-                        ),
                         modifier = Modifier.weight(1f),
                     )
                     if (query.isNotBlank()) {
-                        // One button system (2026-12-01): clearing the
-                        // field is an action, not navigation — a real
-                        // gold-outline button, content-sized beside the
-                        // field. Same onClick, same label.
+                        // Clearing the field is a secondary action: the
+                        // gold-outline button, content-sized beside it.
                         PortalOutlineButton(
                             text = "Clear",
                             onClick = { vm.query.value = "" },
@@ -246,15 +229,18 @@ fun SearchScreen(
             // previous results still on screen. Never a skeleton flash.
             if (searching) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier.padding(top = StarBrookSpacing.stackLoose),
+                        verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.stack),
+                    ) {
                         LinearProgressIndicator(
                             color = StarBrookColors.gold,
                             trackColor = StarBrookColors.surfaceVariant,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text(
-                            text = "Searching…",
-                            style = StarBrookType.caption,
+                            text = "Searching\u2026",
+                            style = StarBrookType.meta,
                             color = StarBrookColors.textSecondary,
                         )
                     }
@@ -308,7 +294,7 @@ fun SearchScreen(
             // While searching with no results yet, the gold line above
             // is the whole state — no skeleton, no premature empty state.
             item {
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(StarBrookSpacing.pageBottom))
             }
         }
     }

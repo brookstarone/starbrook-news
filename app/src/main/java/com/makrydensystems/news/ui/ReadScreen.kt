@@ -250,8 +250,31 @@ internal fun splitLongParagraph(paragraph: String): List<String> {
  * caller keeps the old excerpt-only state. Pure (no Android) so unit
  * tests can cover it directly.
  */
-internal fun storedBodyParagraphs(story: Story): List<String>? =
-    story.body?.takeIf { it.isNotBlank() }?.let { paragraphsOf(it) }
+internal fun storedBodyParagraphs(story: Story): List<String>? {
+    val body = story.body?.trim().orEmpty()
+    if (body.isBlank()) return null
+    // Build 51: a stored body that is only the excerpt again (or a
+    // stub) is NOT full text — treating it as stored-first stranded
+    // the reader excerpt-only and extraction never ran. Full text
+    // must be materially longer than the excerpt it replaces.
+    val excerptLen = story.excerpt?.trim()?.length ?: 0
+    if (body.length < 400 && body.length <= excerptLen + 120) return null
+    if (body.length <= excerptLen) return null
+    return paragraphsOf(body).takeIf { it.isNotEmpty() }
+}
+
+/**
+ * The article URL to extract from for a cached/saved story (Build
+ * 51): the read link's ?u= when present, else the story's OWN link
+ * when that link is a direct article URL. The old code only used
+ * ?u=/short-code, so a story matched by title whose tap link carried
+ * no ?u= landed excerpt-only (BodyState.None) with extraction never
+ * attempted — even though its edition link was the article itself.
+ * Read-page/Original links unwrap to null here, never to themselves.
+ */
+internal fun articleUrlForStory(parsedArticleUrl: String?, storyLink: String?): String? =
+    parsedArticleUrl?.takeIf { it.isNotBlank() }
+        ?: storyLink?.let { NewsLinks.parseReadLink(it).articleUrl }
 
 /**
  * Body resolution for a cached/saved story that ALSO has an article
@@ -275,7 +298,12 @@ internal suspend fun bodyForUrlStory(
 ): BodyState {
     if (storedParagraphs != null) return BodyState.Ready(storedParagraphs)
     return when (val extracted = extract()) {
-        is ExtractResult.Ok -> BodyState.Ready(paragraphsOf(extracted.body))
+        is ExtractResult.Ok -> {
+            val paras = paragraphsOf(extracted.body)
+            // Honest state: a stub body is not the full story.
+            if (paras.sumOf { it.length } >= 300) BodyState.Ready(paras)
+            else BodyState.Unavailable
+        }
         is ExtractResult.Unavailable -> BodyState.Unavailable
     }
 }
@@ -432,7 +460,9 @@ private class ReadViewModel(
         }
 
         val story = cached ?: saved ?: shortCodeStory
-        val resolvedArticleUrl = articleUrl ?: shortCodeStory?.link
+        val resolvedArticleUrl = articleUrl
+            ?: shortCodeStory?.link?.let { articleUrlForStory(null, it) }
+            ?: articleUrlForStory(null, story?.link)
         // Breaking-reader fix (2026-11-25): only when steps 1–3 missed.
         // A fresh fetch, not the flow's first emission — the flow emits
         // the Room cache first, which is null on a cold start, while
@@ -980,10 +1010,24 @@ fun ReadScreen(
                                 style = StarBrookType.body,
                                 color = StarBrookColors.textPrimary,
                             )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = "That's the summary StarBrook has for this story — the full text lives at the source.",
+                                style = StarBrookType.bodySmall,
+                                color = StarBrookColors.textSecondary,
+                            )
                         } else {
                             EmptyState(
                                 title = "Story summary coming",
                                 body = "The full text of this story arrives with the next update.",
+                            )
+                        }
+                        val noneUrl = s.articleUrl
+                        if (noneUrl != null) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            PortalGoldButton(
+                                text = "Read at ${story.source}",
+                                onClick = { openWebUrl(context, noneUrl) },
                             )
                         }
                     }

@@ -59,6 +59,7 @@ import com.makrydensystems.news.ui.components.PortalStarButton
 import com.makrydensystems.news.ui.components.StarBrookBottomNav
 import com.makrydensystems.news.ui.components.StarBrookRoutes
 import com.makrydensystems.news.ui.components.StarBrookTopBar
+import com.makrydensystems.news.ui.theme.StarBrookColors
 import com.makrydensystems.news.ui.theme.StarBrookTheme
 import java.net.URLDecoder
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -222,6 +223,10 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
     // out. Collected here so MainActivity can pass it down.
     val portalSession by container.settingsStore.portalSessionFlow
         .collectAsState(initial = null)
+    // The masthead's edition line (Build 51): the same edition News
+    // opens on, shown identically on every tab.
+    val edition by container.settingsStore.editionFlow
+        .collectAsState(initial = "morning")
     val isSignedIn = portalSession != null
     // First-run coach mark: once, on the home tab, until dismissed.
     val showPortalHint = !portalHintSeen && currentRoute == StarBrookRoutes.NEWS
@@ -237,9 +242,19 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
     CompositionLocalProvider(LocalCadeShieldMode provides cadeMode) {
 
     Scaffold(
+        // The night background behind every screen, including the
+        // frame around the nav host -- never a framework surface.
+        containerColor = StarBrookColors.background,
         topBar = {
             if (isTopLevel) {
-                StarBrookTopBar(title = titleFor(currentRoute))
+                StarBrookTopBar(
+                    title = titleFor(currentRoute),
+                    editionLabel = if (edition == "evening") {
+                        "Evening Edition"
+                    } else {
+                        "Morning Edition"
+                    },
+                )
             }
         },
         bottomBar = {
@@ -266,8 +281,9 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
                     // Dock glitch (Build 44): the old fixed -14dp lift
                     // ignored the navigation-bar inset, so the star sat
                     // low over the gesture/3-button area and off centre
-                    // from the tab icons. Centre it in the 80dp tab
-                    // area: (80-56)/2 = 12dp above the inset.
+                    // from the tab icons. Centre it in the 72dp tab
+                    // area (Build 51 bar height): (72-56)/2 = 8dp
+                    // above the inset.
                     val navInset = WindowInsets.navigationBars
                         .asPaddingValues().calculateBottomPadding()
                     PortalStarButton(
@@ -277,7 +293,7 @@ private fun StarBrookApp(container: AppContainer, deepLinkRoute: MutableStateFlo
                         },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .offset(y = -(12.dp + navInset)),
+                            .offset(y = -(8.dp + navInset)),
                     )
                     // Premium (Build 46): no floating coach-mark card
                     // over the news. The star is labelled "Portal" in

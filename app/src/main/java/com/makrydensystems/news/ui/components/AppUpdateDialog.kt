@@ -187,7 +187,12 @@ fun AppUpdateDialog(
                 },
                 text = {
                     Text(
-                        text = "Check your connection and try again.",
+                        // Honest: this state also covers a download
+                        // that failed its integrity check — blaming
+                        // the connection alone would be a guess.
+                        text = "The update didn't download cleanly, so " +
+                            "nothing was installed. Try again — if it " +
+                            "keeps failing, check your connection.",
                         style = StarBrookType.body,
                     )
                 },

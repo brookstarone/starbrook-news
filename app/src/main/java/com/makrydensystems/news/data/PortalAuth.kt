@@ -1,9 +1,6 @@
 package com.makrydensystems.news.data
 
-import android.util.Base64
 import com.makrydensystems.news.data.StarBrookApi.PORTAL_SITE
-import com.makrydensystems.news.data.StarBrookApi.SUPABASE_ANON_KEY
-import com.makrydensystems.news.data.StarBrookApi.SUPABASE_URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -15,8 +12,15 @@ import org.json.JSONObject
 import java.io.IOException
 
 // ---------------------------------------------------------------------------
-// Portal auth — Supabase Auth REST, mirroring the web portal's flow
-// (~/workspace/portal-news-work/repo_portal_js.json, portal.js) exactly:
+// Portal auth — Makryden account REST on Cloudflare (shelf-auth D1,
+// live since 2026-12-18; the Android app was the last client still
+// pointed at the egress-restricted Supabase project, so sign-in,
+// Shelf, prefs, follows and the Master Room all 402'd from the
+// phone while the web worked). The Cloudflare Pages Function at
+// /api/sb mimics the Supabase wire shapes the clients already speak,
+// so paths below are unchanged — only the base moved. Same user
+// ids, same passwords; a stored Supabase session does NOT carry
+// over (see validAccessToken: it is cleared, one fresh sign-in).
 //
 //   signUp:  POST /auth/v1/signup?redirect_to=<SITE>/account/
 //            { email, password }
@@ -27,9 +31,9 @@ import java.io.IOException
 //   logout:  POST /auth/v1/logout?scope=local {} (Bearer, best effort)
 //   user:    GET  /auth/v1/user (Bearer — fallback email, portal news.js)
 //
-// Every call sends apikey: <anon key> + Content-Type: application/json,
-// and authed calls add Authorization: Bearer <access token> — nothing
-// else, exactly like portal.js http(). The session is persisted like
+// No anon key exists on Cloudflare: authed calls send only
+// Authorization: Bearer <access token> + Content-Type. The session
+// is persisted like
 // the portal's mk-portal-session (access / refresh / exp / email /
 // remember) via SettingsStore; "keep me signed in" only changes whether
 // the session survives an app restart — unlike the web there is no
@@ -38,7 +42,8 @@ import java.io.IOException
 // (and on the next cold start it is treated as expired — see
 // PortalAuth.restoreSession).
 //
-// Email confirmation: Supabase sends a confirmation email on sign-up
+// Email confirmation: the account service sends a confirmation
+// email on sign-up
 // (same as the web portal — the redirect_to above is where the link
 // lands). When confirmation is required the sign-up response carries a
 // user but NO session; [AuthResult.NeedsConfirmation] tells the UI to
@@ -47,10 +52,19 @@ import java.io.IOException
 // "email_not_confirmed" on sign-in, mapped to the same plain language.
 //
 // Friendly errors mirror portal.js friendlyAuthError() — never a raw
-// Supabase message, never a status code, in the UI.
+// server message, never a status code, in the UI.
 // ---------------------------------------------------------------------------
 
 private val JSON_MEDIA_TYPE = "application/json".toMediaType()
+
+/**
+ * The one account API base for the whole app (auth, Shelf, prefs,
+ * follows, Master Room): Cloudflare shelf-auth D1 behind the
+ * makrydensystems.com Pages Function. Defined here because Api.kt
+ * still carries the old Supabase constants for other lanes; every
+ * Lane B call site uses this, never SUPABASE_URL.
+ */
+internal const val PORTAL_API_BASE = "https://makrydensystems.com/api/sb"
 
 /** What sign-in / sign-up returned. */
 sealed interface AuthResult {
@@ -58,11 +72,11 @@ sealed interface AuthResult {
     data class SignedIn(val email: String) : AuthResult
 
     /** Account created, but email confirmation is required first:
-     * Supabase sent a confirmation email; there is no session yet. */
+     * a confirmation email was sent; there is no session yet. */
     data class NeedsConfirmation(val email: String) : AuthResult
 
-    /** Recovery email sent (or the address is not registered — Supabase
-     * does not say which; the UI says the same thing either way). */
+    /** Recovery email sent (or the address is not registered — the
+     * service does not say which; the UI says the same either way). */
     data object RecoverySent : AuthResult
 }
 
@@ -73,9 +87,10 @@ class PortalAuth(
     // Token responses are parsed via JSONObject (below) so an unexpected
     // extra field never breaks sign-in.
 
-    /** False when no anon key was supplied at build time — sign-in is
-     * unavailable in this build and the Hub must say so. */
-    val isConfigured: Boolean get() = SUPABASE_ANON_KEY.isNotBlank()
+    /** Always true now: Cloudflare needs no build-time anon key, so
+     * sign-in can no longer be silently disabled by a missing CI
+     * secret. Kept for the Hub's existing gate. */
+    val isConfigured: Boolean get() = true
 
     /** The currently signed-in email, or "" when signed out. */
     suspend fun sessionEmail(): String =
@@ -178,6 +193,15 @@ class PortalAuth(
      */
     suspend fun validAccessToken(): String? = withContext(Dispatchers.IO) {
         val session = settings.portalSessionFlow.first() ?: return@withContext null
+        // A pre-cutover Supabase session can never work on Cloudflare
+        // (different signing secret + refresh store). Clear it here
+        // so the Hub shows the sign-in form and Shelf sync says
+        // "sign in" — instead of looking signed in while every call
+        // 401s. Same password; one fresh sign-in.
+        if (isLegacySupabaseToken(session.accessToken)) {
+            settings.clearPortalSession()
+            return@withContext null
+        }
         if (!session.isExpired) return@withContext session.accessToken
         try {
             val data = postAuth(
@@ -245,8 +269,7 @@ class PortalAuth(
 
     private fun authedRequest(method: String, path: String, bodyJson: String?, token: String?): Request {
         val builder = Request.Builder()
-            .url(SUPABASE_URL + path)
-            .header("apikey", SUPABASE_ANON_KEY)
+            .url(PORTAL_API_BASE + path)
             .header("Content-Type", "application/json")
         if (token != null) builder.header("Authorization", "Bearer $token")
         val body = bodyJson?.toRequestBody(JSON_MEDIA_TYPE)
@@ -267,11 +290,6 @@ class PortalAuth(
      * IOException("offline…") when the request never reaches the server.
      */
     private fun postAuth(path: String, bodyJson: String, token: String?): JSONObject {
-        if (!isConfigured) throw PortalApiException(
-            "Sign-in isn't set up in this build yet.",
-            status = 0,
-            code = "not_configured",
-        )
         val request = authedRequest("POST", path, bodyJson, token)
         val text: String
         val code: Int
@@ -299,14 +317,30 @@ class PortalAuth(
     }
 
     companion object {
-        /** JWT sub claim without any JWT library — same split + base64url
-         * decode portal.js sessionUserId() does. */
-        fun userIdFromToken(token: String): String {
+        /** JWT sub claim without any JWT library — same split +
+         * base64url decode portal.js sessionUserId() does. Pure JVM
+         * (java.util.Base64, API 26+) so unit tests can cover it. */
+        fun userIdFromToken(token: String): String =
+            jwtClaim(token, "sub")
+
+        /** True for a pre-cutover Supabase access token (its payload
+         * carries the Supabase issuer; Cloudflare-minted tokens have
+         * no iss). Such a session must be cleared, not refreshed. */
+        fun isLegacySupabaseToken(token: String): Boolean =
+            jwtClaim(token, "iss").contains("supabase", ignoreCase = true)
+
+        /** One string claim from the JWT payload. Regex over the
+         * decoded payload (claims we read are plain strings) keeps
+         * this pure JVM — no org.json stub — so tests cover it. */
+        private fun jwtClaim(token: String, claim: String): String {
             val parts = token.split(".")
             if (parts.size < 2) return ""
             return try {
-                val bytes = Base64.decode(parts[1], Base64.URL_SAFE)
-                JSONObject(String(bytes, Charsets.UTF_8)).optString("sub", "")
+                val padded = parts[1] + "=".repeat((4 - parts[1].length % 4) % 4)
+                val bytes = java.util.Base64.getUrlDecoder().decode(padded)
+                val payload = String(bytes, Charsets.UTF_8)
+                Regex("\"" + claim + "\"\\s*:\\s*\"([^\"]*)\"")
+                    .find(payload)?.groupValues?.get(1).orEmpty()
             } catch (e: Exception) {
                 ""
             }
@@ -317,7 +351,7 @@ class PortalAuth(
 /**
  * An API failure carrying the plain-language message the UI shows.
  * [status] is the HTTP status (0 = never reached the server);
- * [code] is the Supabase error_code when one was returned.
+ * [code] is the server error code when one was returned.
  */
 class PortalApiException(
     val friendlyMessage: String,
@@ -326,8 +360,9 @@ class PortalApiException(
 ) : IOException(friendlyMessage)
 
 /**
- * portal.js friendlyAuthError(), ported: the Supabase error_code (or
- * message text) maps to one plain sentence. Unknown failures get the
+ * portal.js friendlyAuthError(), ported: the server error_code (or
+ * message text — Cloudflare answers {msg,message,error} with no
+ * code) maps to one plain sentence. Unknown failures get the
  * generic line — never a raw message, never a code.
  */
 fun friendlyAuthError(data: JSONObject, status: Int, context: String?): String {
@@ -352,6 +387,20 @@ fun friendlyAuthError(data: JSONObject, status: Int, context: String?): String {
         return "Too many tries in a short time. Wait a few minutes and try again."
     }
     if (code == "same_password") return "That's the password you already have. Choose a new one."
+    if (message.contains("at least 12 characters")) {
+        return "Use a password of at least 12 characters — a phrase you can remember works best."
+    }
+    if (message.contains("valid email")) {
+        return "That email address doesn't look right."
+    }
+    if (message.contains("jwt expired") || message.contains("invalid jwt") ||
+        message.contains("sign in first")
+    ) {
+        return "Your sign-in expired — sign in again."
+    }
+    if (status == 402 || status == 503) {
+        return "The account service is unavailable right now. Your saves are safe on this device — try again in a few minutes."
+    }
     if (code == "user_already_exists" || message.contains("already registered")) {
         return "That email is already registered — try signing in instead."
     }

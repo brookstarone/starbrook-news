@@ -7,6 +7,8 @@ import com.makrydensystems.news.data.model.WeatherAlert
 import com.makrydensystems.news.data.model.RadarFrame
 import com.makrydensystems.news.data.model.WeatherBundle
 import com.makrydensystems.news.data.model.ZipLocation
+import com.makrydensystems.news.data.model.hourlyStartMs
+import com.makrydensystems.news.data.model.reconciledAt
 import com.makrydensystems.news.data.di.PushModule
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -227,12 +229,12 @@ class WeatherRepositoryImpl(
                 throw IOException("Could not read coordinates for ZIP $clean.")
             }
             // "Oklahoma City, OK" — the header shows the place, never a
-            // bare ZIP. Falls back to the ZIP itself if Zippopotam ever
-            // omits the name.
+            // bare ZIP (Build 51: the ZIP itself was visible on
+            // screen). No name from Zippopotam = "your area", not the ZIP.
             val placeName = listOf(place.placeName, place.stateAbbreviation)
                 .filter { it.isNotBlank() }
                 .joinToString(", ")
-                .ifBlank { clean }
+                .ifBlank { "your area" }
             ZipLocation(lat = lat, lon = lon, placeName = placeName)
         }
 
@@ -265,6 +267,8 @@ class WeatherRepositoryImpl(
                 } catch (e: Exception) {
                     null
                 }
+                // reconciledAt: current/hourly/daily agree on the
+                // hour containing now (Build 51 single truth).
                 WeatherBundle(
                     current = currentFromHourly(hourlyPeriods),
                     hourly = hourlyPeriods
@@ -282,7 +286,7 @@ class WeatherRepositoryImpl(
                     daily = dailyFromPeriods(dailyPeriods),
                     alerts = alertsResult.orEmpty(),
                     alertsAvailable = alertsResult != null,
-                )
+                ).reconciledAt(System.currentTimeMillis())
             }
         }
 
@@ -382,6 +386,13 @@ class WeatherRepositoryImpl(
         return runCatching { json.decodeFromString<CachedWeather>(raw) }
             .getOrNull()
             ?.takeIf { it.zip == zip }
+            // Single truth even from cache: ended hours drop and the
+            // hero re-derives from the hour containing now. An
+            // all-ended cache keeps its last current + empty hourly;
+            // the screen labels that stale/updating.
+            ?.let {
+                it.copy(bundle = it.bundle.reconciledAt(System.currentTimeMillis()))
+            }
     }
 
     override suspend fun storeWeather(
@@ -429,9 +440,25 @@ class WeatherRepositoryImpl(
 
     // --- Helpers ---
 
-    /** Current conditions come from the first hourly period with a temperature. */
-    private fun currentFromHourly(periods: List<NwsPeriod>): CurrentConditions {
-        val first = periods.firstOrNull { it.temperature != null }
+    /**
+     * Current conditions come from the hourly period CONTAINING now
+     * (Build 51: first-period current went stale against the hourly
+     * strip, which drops ended hours). Falls back to the first future
+     * period, then the first period with a temperature.
+     */
+    private fun currentFromHourly(
+        periods: List<NwsPeriod>,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): CurrentConditions {
+        val usable = periods.filter { it.temperature != null }
+        val first = usable.firstOrNull { period ->
+            val start = hourlyStartMs(period.startTime)
+            start != null && start <= nowMillis &&
+                nowMillis < start + 60L * 60 * 1000
+        } ?: usable.firstOrNull { period ->
+            val start = hourlyStartMs(period.startTime)
+            start != null && start > nowMillis
+        } ?: usable.firstOrNull()
             ?: throw IOException("Weather service returned no current conditions.")
         return CurrentConditions(
             temperatureF = first.temperature!!,
@@ -444,6 +471,7 @@ class WeatherRepositoryImpl(
             humidityPct = first.relativeHumidity?.value?.toInt(),
             iconUrl = first.icon,
             precipitationChancePct = first.probabilityOfPrecipitation?.value?.toInt(),
+            periodStartTime = first.startTime.ifBlank { null },
         )
     }
 

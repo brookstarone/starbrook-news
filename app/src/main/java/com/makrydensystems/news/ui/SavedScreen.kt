@@ -49,6 +49,11 @@ private class SavedViewModel(container: AppContainer) : ViewModel() {
 
     val refreshing = MutableStateFlow(false)
 
+    /** Last pull-to-refresh sync outcome, in plain words. Null
+     * until the reader pulls; a failed sync is said out loud here
+     * instead of leaving the "synced" header standing as a lie. */
+    val syncMessage = MutableStateFlow<String?>(null)
+
     /** Unsave from the Shelf itself. The Room flow re-emits and the
      * row leaves the list; the edition cache is untouched. */
     fun unsave(link: String) {
@@ -57,10 +62,10 @@ private class SavedViewModel(container: AppContainer) : ViewModel() {
 
     /**
      * Pull-to-refresh re-syncs the edition cache the Shelf opens into
-     * (a saved story opens through the read view, which reads today's
-     * editions). The saved rows themselves are local Room and never
-     * leave the device. Best-effort — offline just leaves the Shelf
-     * as it is.
+     * and converges with the account Shelf on Cloudflare (web saves
+     * arrive here without opening the Portal first). The outcome is
+     * shown under the header — success and failure both, in plain
+     * words; local saves are never touched by a failed sync.
      */
     fun refresh() {
         viewModelScope.launch {
@@ -68,11 +73,10 @@ private class SavedViewModel(container: AppContainer) : ViewModel() {
             refreshing.value = true
             try {
                 runCatching { repo.refreshAll() }
-                // Lane B: pull-to-refresh on the Shelf also converges
-                // with the account Shelf (it used to refresh only
-                // the edition cache, so web saves never arrived here
-                // until the Portal was opened).
-                runCatching { portalRepo.syncShelf() }
+                syncMessage.value = runCatching { portalRepo.syncShelf() }
+                    .getOrNull()?.userMessage
+                    ?: "Couldn't sync your Shelf — your saves are safe " +
+                    "on this device and will sync later."
             } finally {
                 refreshing.value = false
             }
@@ -81,8 +85,9 @@ private class SavedViewModel(container: AppContainer) : ViewModel() {
 }
 
 /**
- * Shelf — local Room cache, renders instantly offline. Signed-in
- * sync lands with the auth step; v1 is local only (free, no login).
+ * Shelf — local Room cache, renders instantly offline; signed-in
+ * saves sync to the account Shelf on Cloudflare (free, no login
+ * to read).
  *
  * LIST DIAGNOSIS (2026-11-19): the list wiring itself traces clean —
  * [com.makrydensystems.news.data.NewsRepository.savedFlow] reads the
@@ -98,10 +103,10 @@ private class SavedViewModel(container: AppContainer) : ViewModel() {
  * see MainActivity's `story?link=` navigation, which already encodes
  * the saved story's link + title.)
  *
- * [signedIn] is the auth wiring point (TODO.md §2/§3): no sign-in
- * exists in v1, so it defaults to false and the guest-saves line
- * shows. When auth lands, MainActivity passes the real session state
- * and the line hides for signed-in readers.
+ * [signedIn] is passed by MainActivity from the portal session;
+ * the header below names where saves live (this device vs the
+ * account) and, after a pull-to-refresh, whether the last sync
+ * actually landed.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -116,6 +121,7 @@ fun SavedScreen(
     )
     val saved by vm.saved.collectAsState()
     val refreshing by vm.refreshing.collectAsState()
+    val syncMessage by vm.syncMessage.collectAsState()
     val pullState = rememberPullToRefreshState()
 
     PullToRefreshBox(
@@ -142,25 +148,26 @@ fun SavedScreen(
             item {
                 Spacer(modifier = Modifier.height(4.dp))
             }
-            // Guest saves live on this device only until sign-in.
-            // Shown while signed out; hidden once auth lands and the
-            // caller passes signedIn = true.
-            if (!signedIn) {
-                item {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Saved on this device only until you sign in. " +
-                            "Sign in and these move to your Shelf on every device.",
+                        text = if (!signedIn) {
+                            "Saved on this device only until you sign in. " +
+                                "Sign in and these move to your Shelf on every device."
+                        } else {
+                            "Your Shelf — synced to your Makryden account, " +
+                                "on every device. Pull down to sync now."
+                        },
                         style = StarBrookType.caption,
                         color = StarBrookColors.textSecondary,
                     )
-                }
-            } else {
-                item {
-                    Text(
-                        text = "Your Shelf — synced to your Makryden account, on every device.",
-                        style = StarBrookType.caption,
-                        color = StarBrookColors.textSecondary,
-                    )
+                    if (syncMessage != null) {
+                        Text(
+                            text = syncMessage!!,
+                            style = StarBrookType.caption,
+                            color = StarBrookColors.gold,
+                        )
+                    }
                 }
             }
             if (saved.isEmpty()) {

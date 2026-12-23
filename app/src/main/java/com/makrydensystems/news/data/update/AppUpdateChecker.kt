@@ -1,6 +1,7 @@
 package com.makrydensystems.news.data.update
 
 import android.content.Context
+import android.util.Log
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -27,7 +28,10 @@ import java.security.MessageDigest
 
 // In-app updater (2026-11-23): the app is sideloaded — no Play Store —
 // so the app checks for its own updates. One small public JSON fetch
-// (news-videos/app-update.json, same bucket as the video manifest);
+// (media.starbrooknews.com/app-update.json on Cloudflare R2 —
+// verified live 2026-12-23: HTTP 200, versionCode 91 / Build 47; the
+// old Supabase copy of the same file answers 200 with an
+// exceed_egress_quota body, which is why nothing may point there);
 // when the manifest's versionCode is newer than this build's, the app
 // shows an Update prompt with a real Update button. Tapping it
 // downloads the APK in-app and opens the system installer.
@@ -44,6 +48,7 @@ import java.security.MessageDigest
 private const val UPDATE_MANIFEST_URL_SUFFIX = "app-update.json"
 private const val CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000 // once a day
 private const val APK_FILE_NAME = "starbrook-news-update.apk"
+private const val TAG = "AppUpdateChecker"
 
 /**
  * The server-side update manifest (public JSON in the news-videos
@@ -125,16 +130,22 @@ class AppUpdateChecker(
         val lastCheck = settings.lastAppUpdateCheckMs()
         if (System.currentTimeMillis() - lastCheck < CHECK_INTERVAL_MS) return
         val manifest = try {
-            fetchManifest()
+            fetchManifestIo()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return // silent: no error surface for a failed check
+            // Silent in the UI, never silent in the log: the kind is
+            // what tells a dead network from a broken manifest.
+            Log.w(TAG, "update check failed: ${e.javaClass.simpleName}")
+            return
+        }
+        if (!isUsableManifest(manifest)) {
+            Log.w(TAG, "update manifest unusable: vc=${manifest.versionCode}")
+            return // do not stamp: next launch retries
         }
         settings.setLastAppUpdateCheckMs(System.currentTimeMillis())
         val dismissed = settings.dismissedAppUpdateVersionCode()
         if (manifest.versionCode > BuildConfig.VERSION_CODE &&
-            manifest.apkUrl.isNotBlank() &&
             manifest.versionCode != dismissed
         ) {
             currentManifest = manifest
@@ -166,22 +177,30 @@ class AppUpdateChecker(
         // transient failure gets a second attempt before Failed.
         val manifest = try {
             try {
-                fetchManifest()
+                fetchManifestIo()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 delay(1_000)
-                fetchManifest()
+                fetchManifestIo()
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            Log.w(TAG, "manual update check failed: ${e.javaClass.simpleName}")
+            return ManualCheckResult.Failed
+        }
+        // A manifest that decoded but names no build (empty JSON, an
+        // error body with HTTP 200, a missing download URL) is a
+        // FAILED check — never "you're up to date".
+        if (!isUsableManifest(manifest)) {
+            Log.w(TAG, "manual update manifest unusable: vc=${manifest.versionCode}")
             return ManualCheckResult.Failed
         }
         settings.setLastAppUpdateCheckMs(System.currentTimeMillis())
-        val newer = manifest.versionCode > BuildConfig.VERSION_CODE
-        if (newer && manifest.apkUrl.isBlank()) return ManualCheckResult.Failed
-        if (!newer) return ManualCheckResult.UpToDate
+        if (manifest.versionCode <= BuildConfig.VERSION_CODE) {
+            return ManualCheckResult.UpToDate
+        }
         if (_state.value !is AppUpdateState.Downloading &&
             _state.value !is AppUpdateState.Downloaded
         ) {
@@ -270,10 +289,27 @@ class AppUpdateChecker(
         context.startActivity(intent)
     }
 
+    /**
+     * Fetch on IO, always. ROOT CAUSE of "Couldn't check" (diagnosed
+     * 2026-12-23): the manifest was live and correct, but both
+     * callers run on the main thread (MainActivity LaunchedEffect,
+     * Settings rememberCoroutineScope) and fetchManifest() used to
+     * execute() the blocking OkHttp call inline — Android throws
+     * NetworkOnMainThreadException, the automatic check swallowed
+     * it, and the manual check reported Failed after its retry hit
+     * the same wall. The download path already used Dispatchers.IO;
+     * the check path never did.
+     */
+    private suspend fun fetchManifestIo(): AppUpdateManifest =
+        withContext(Dispatchers.IO) { fetchManifest() }
+
     private fun fetchManifest(): AppUpdateManifest {
         val request = Request.Builder()
             .url(StarBrookApi.MEDIA_BASE + UPDATE_MANIFEST_URL_SUFFIX)
             .header("User-Agent", "StarBrookNews/1.0 (Android)")
+            // The R2 object is served max-age=300; a manual check
+            // right after a release must not read a stale edge copy.
+            .header("Cache-Control", "no-cache")
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
@@ -370,3 +406,13 @@ internal fun verifyApkSha256(file: File, expectedHex: String): Boolean {
     val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xFF) }
     return actual == expected
 }
+
+/**
+ * A manifest is usable only when it names a real build AND an https
+ * download. Anything else (empty JSON, an error body served with
+ * HTTP 200, a half-written release) is a failed check — the app
+ * must never report "up to date" off a manifest it could not read.
+ * Pure, so unit tests pin it.
+ */
+internal fun isUsableManifest(manifest: AppUpdateManifest): Boolean =
+    manifest.versionCode > 0 && manifest.apkUrl.startsWith("https://")

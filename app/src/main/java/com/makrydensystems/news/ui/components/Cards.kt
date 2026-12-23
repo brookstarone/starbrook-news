@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,12 +40,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.makrydensystems.news.data.model.BriefingVideo
 import com.makrydensystems.news.data.model.Story
 import com.makrydensystems.news.data.model.isBusinessVideo
+import com.makrydensystems.news.ui.theme.StarBrookBorders
 import com.makrydensystems.news.ui.theme.StarBrookColors
+import com.makrydensystems.news.ui.theme.StarBrookSpacing
 import com.makrydensystems.news.ui.theme.StarBrookShapes
 import com.makrydensystems.news.ui.theme.StarBrookType
 
@@ -230,14 +230,14 @@ private fun SaveButton(
             .semantics {
                 contentDescription = saveButtonLabel(isSaved, signedIn)
             }
-            .padding(start = 12.dp),
+            .padding(start = StarBrookSpacing.stackLoose),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(StarBrookSpacing.stack),
     ) {
         BookmarkGlyph(filled = isSaved, glyphSize = 16.dp, color = color)
         Text(
             text = saveButtonLabel(isSaved = isSaved, signedIn = signedIn),
-            style = StarBrookType.label.copy(fontSize = 13.sp),
+            style = StarBrookType.label,
             color = color,
             maxLines = 1,
         )
@@ -295,7 +295,7 @@ private fun MetaSaveRow(
     ) {
         Text(
             text = time,
-            style = StarBrookType.caption.copy(fontSize = 13.sp),
+            style = StarBrookType.meta,
             color = StarBrookColors.textSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -333,8 +333,11 @@ fun FeaturedCard(
 ) {
     Column(modifier = modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Column(
-            modifier = Modifier.padding(top = 6.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(
+                top = StarBrookSpacing.stackTight,
+                bottom = StarBrookSpacing.rowVertical,
+            ),
+            verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.stack),
         ) {
             if (!story.image.isNullOrBlank()) {
                 StoryImage(
@@ -363,7 +366,7 @@ fun FeaturedCard(
             if (!story.excerpt.isNullOrBlank()) {
                 Text(
                     text = story.excerpt,
-                    style = StarBrookType.body.copy(fontSize = 16.sp, lineHeight = 24.sp),
+                    style = StarBrookType.body,
                     color = StarBrookColors.textSecondary,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
@@ -373,7 +376,10 @@ fun FeaturedCard(
             TrustReceipts(story = story, onOutletClick = { onClick() }, verify = true)
             MetaSaveRow(story, isSaved, onBookmarkClick, signedIn)
         }
-        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
+        HorizontalDivider(
+            color = StarBrookColors.border,
+            thickness = StarBrookBorders.hairline,
+        )
     }
 }
 
@@ -402,8 +408,8 @@ fun NewsCard(
 ) {
     Column(modifier = modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Column(
-            modifier = Modifier.padding(vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier.padding(vertical = StarBrookSpacing.rowVertical),
+            verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.stack),
         ) {
             if (!story.image.isNullOrBlank()) {
                 StoryImage(
@@ -412,7 +418,7 @@ fun NewsCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
-                        .padding(bottom = 6.dp),
+                        .padding(bottom = StarBrookSpacing.stack),
                 )
             }
             StoryKicker(story, story.source)
@@ -426,7 +432,7 @@ fun NewsCard(
             if (!story.excerpt.isNullOrBlank()) {
                 Text(
                     text = story.excerpt,
-                    style = StarBrookType.bodySmall.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                    style = StarBrookType.deck,
                     color = StarBrookColors.textSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -436,7 +442,10 @@ fun NewsCard(
             TrustReceipts(story = story, onOutletClick = { onClick() })
             MetaSaveRow(story, isSaved, onBookmarkClick, signedIn)
         }
-        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
+        HorizontalDivider(
+            color = StarBrookColors.border,
+            thickness = StarBrookBorders.hairline,
+        )
     }
 }
 
@@ -447,7 +456,7 @@ private fun PlayBadge(modifier: Modifier = Modifier) {
     val onGold = StarBrookColors.onGold
     Box(
         modifier = modifier
-            .size(44.dp)
+            .size(StarBrookSpacing.controlHeight)
             .clip(CircleShape)
             .background(gold),
         contentAlignment = Alignment.Center,
@@ -517,8 +526,8 @@ fun VideoCard(
     val freshBreaking = com.makrydensystems.news.ui.isFreshBreakingVideo(video)
     Column(modifier = modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Column(
-            modifier = Modifier.padding(vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier.padding(vertical = StarBrookSpacing.rowVertical),
+            verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.stack),
         ) {
             Box(
                 modifier = if (video.posterUrl.isNullOrBlank()) {
@@ -561,12 +570,15 @@ fun VideoCard(
             Text(
                 text = videoDisplayCaption(video) +
                     if (video.duration.isNotBlank()) " · ${video.duration}" else "",
-                style = StarBrookType.caption.copy(fontSize = 13.sp),
+                style = StarBrookType.meta,
                 color = StarBrookColors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
+        HorizontalDivider(
+            color = StarBrookColors.border,
+            thickness = StarBrookBorders.hairline,
+        )
     }
 }

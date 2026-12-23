@@ -5,11 +5,14 @@ import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
 
 /**
- * StarBrook shapes. Premium parity (2026-12-14, Build 46): story
- * rows are hairlines with NO box and no radius (web premium .card);
- * the radii below remain only for true panels/dialogs (12dp), form
- * fields and primary buttons (fully round, web form shape), and
- * photos (12dp, web premium card img).
+ * StarBrook shapes -- ONE radius family (Build 51 uniform pass):
+ * controls (buttons, fields) fully round, panels and photos 12dp,
+ * sheets and dialogs 24dp. Story rows are hairlines with NO box and
+ * no radius. Before Build 51 the Material shapes left extraSmall at
+ * the 4dp framework default, so any component that did not set its
+ * own shape (menus, default fields, dialogs) rendered with corners
+ * nothing else in the app had -- a quiet source of "not uniformed".
+ * Every Material slot is now set, so defaults match the system.
  */
 object StarBrookShapes {
     val card = RoundedCornerShape(12.dp)
@@ -28,7 +31,8 @@ object StarBrookShapes {
 
 /** Material shapes wired from the StarBrook radii. */
 val StarBrookMaterialShapes = Shapes(
-    small = RoundedCornerShape(999.dp),
+    extraSmall = RoundedCornerShape(12.dp),
+    small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(12.dp),
     large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(24.dp),

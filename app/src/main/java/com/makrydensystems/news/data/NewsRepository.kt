@@ -40,6 +40,8 @@ private const val NEWS_USER_AGENT = "StarBrookNews/1.0 (Android)"
 private const val BREAKING_FRESH_MS = 6L * 60 * 60 * 1000 // web rule: 6 hours from detectedAt
 private const val LATEST_FRESH_MS = 2L * 60 * 60 * 1000 // web rule: 2 hours from builtAt
 private const val PREFETCH_LIMIT = 8 // top stories warmed for instant article open (Build 44)
+private const val MIN_FULL_BODY_CHARS = 400 // below this it is an excerpt, not full text
+private const val MAX_ARTICLE_HTML_BYTES = 3_000_000L
 private const val EDITION_STALE_MS = 18L * 60 * 60 * 1000 // an edition file older than this counts as "not built yet" for its slot (see isCurrentEdition)
 // Background refresh intervals while a Home flow is collected (app
 // open on News). R-20 (2026-11-25): these loops run regardless of the
@@ -102,7 +104,7 @@ interface NewsRepository {
     /** A /n/<code> short code resolved to its story shell (article URL in [Story.link]). Null when unknown or the key is not wired. */
     suspend fun resolveShortCode(code: String): Story?
 
-    /** Full article body via the story-body-extract function (public, no auth). */
+    /** Full article body: server extractor first, direct article-page parse as fallback (Build 51). */
     suspend fun extractBody(articleUrl: String): ExtractResult
 
     /**
@@ -613,34 +615,100 @@ class NewsRepositoryImpl(
         }
     }
 
+    /**
+     * Full-text resolution (Build 51, phone: NPR/CBS opened
+     * excerpt-only, "couldn't load"). Diagnosis 2026-12-23: editions
+     * moved to Cloudflare R2 (media.starbrooknews.com, 200) and carry
+     * a stored `body` only for Originals (1-2 of ~41 stories); every
+     * wire story depended on story-body-extract, which still lives on
+     * the egress-restricted Supabase project and answers HTTP 402 for
+     * every URL — so extraction failed for ALL wire stories, not just
+     * paywalled ones. No Cloudflare extractor exists yet (probed
+     * starbrooknews.com/api/story-body* and /api/sb/functions/v1/
+     * story-body-extract: 404). Order now: stored body first (reader),
+     * then the server extractor (cleanest when it returns), then a
+     * direct fetch of the article page parsed on-device
+     * ([extractArticleBodyFromHtml] — verified live 2026-12-23: NPR
+     * storytext and CBS JSON-LD articleBody both read in full).
+     * A body under [MIN_FULL_BODY_CHARS] is an excerpt, not full
+     * text, and never counts as Ok.
+     */
     private suspend fun extractBodyUncached(articleUrl: String): ExtractResult =
         withContext(Dispatchers.IO) {
-            val payload = json.encodeToString(ExtractRequest.serializer(), ExtractRequest(articleUrl))
-            val request = Request.Builder()
-                .url(STORY_BODY_EXTRACT_URL)
-                .header("User-Agent", NEWS_USER_AGENT)
-                .post(payload.toRequestBody("application/json".toMediaType()))
-                .build()
-            try {
-                client.newCall(request).execute().use { response ->
-                    val text = response.body?.string().orEmpty()
-                    val parsed = runCatching {
-                        json.decodeFromString<ExtractResponse>(text)
-                    }.getOrNull()
-                    if (response.isSuccessful && parsed?.ok == true &&
-                        !parsed.body.isNullOrBlank()
-                    ) {
-                        ExtractResult.Ok(parsed.body)
-                    } else {
-                        ExtractResult.Unavailable(parsed?.error ?: "http-${response.code}")
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                ExtractResult.Unavailable(e.message)
-            }
+            val server = extractViaServer(articleUrl)
+            if (server is ExtractResult.Ok) return@withContext server
+            extractDirect(articleUrl) ?: server
         }
+
+    private fun extractViaServer(articleUrl: String): ExtractResult {
+        val payload = json.encodeToString(ExtractRequest.serializer(), ExtractRequest(articleUrl))
+        val request = Request.Builder()
+            .url(STORY_BODY_EXTRACT_URL)
+            .header("User-Agent", NEWS_USER_AGENT)
+            .post(payload.toRequestBody("application/json".toMediaType()))
+            .build()
+        return try {
+            client.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                val parsed = runCatching {
+                    json.decodeFromString<ExtractResponse>(text)
+                }.getOrNull()
+                val body = parsed?.body?.trim().orEmpty()
+                if (response.isSuccessful && parsed?.ok == true &&
+                    body.length >= MIN_FULL_BODY_CHARS
+                ) {
+                    ExtractResult.Ok(body)
+                } else {
+                    ExtractResult.Unavailable(
+                        parsed?.error ?: "http-${response.code}",
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ExtractResult.Unavailable(e.message)
+        }
+    }
+
+    /** Direct article-page fetch + on-device parse. Null = no usable full text. */
+    private fun extractDirect(articleUrl: String): ExtractResult? {
+        val url = runCatching { articleUrl.toHttpUrl() }.getOrNull() ?: return null
+        if (url.scheme != "https" && url.scheme != "http") return null
+        // Never fetch loopback / private-literal hosts from a story link.
+        val host = url.host.lowercase()
+        if (host == "localhost" || host.endsWith(".local") ||
+            host.startsWith("127.") || host.startsWith("10.") ||
+            host.startsWith("192.168.") || host == "::1"
+        ) return null
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", NEWS_USER_AGENT)
+            .header("Accept", "text/html,application/xhtml+xml")
+            .build()
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val contentType = response.header("Content-Type").orEmpty()
+                if (contentType.isNotBlank() &&
+                    !contentType.contains("html", ignoreCase = true) &&
+                    !contentType.contains("text", ignoreCase = true)
+                ) return@use null
+                // Cap the read: article pages run 300-700KB; 3MB is
+                // generous and a hostile/huge page cannot OOM the reader.
+                val source = response.body?.source() ?: return@use null
+                source.request(MAX_ARTICLE_HTML_BYTES)
+                val html = source.buffer.readUtf8(
+                    minOf(source.buffer.size, MAX_ARTICLE_HTML_BYTES),
+                )
+                extractArticleBodyFromHtml(html)?.let { ExtractResult.Ok(it) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
 
     /** PostgREST list fetch for [refreshOriginals]; single-row fetches use [fetchOriginal] instead. */
     private suspend fun refreshOriginals() {
@@ -1091,3 +1159,164 @@ internal fun sortStoriesForDisplay(stories: List<Story>): List<Story> =
     stories.sortedWith(
         compareBy<Story> { it.editionPosition }.thenByDescending { it.published },
     )
+
+// ---------------------------------------------------------------------------
+// On-device article extraction (Build 51 fallback — see extractBodyUncached
+// for why: the server extractor 402s on the restricted Supabase project and
+// no Cloudflare extractor exists yet). Pure (no Android) so unit tests can
+// cover it directly against saved NPR/CBS-shaped HTML.
+// ---------------------------------------------------------------------------
+
+private val BOILERPLATE_START = Regex(
+    "^(advertisement|subscribe|sign up|sign in|copyright|all rights reserved|" +
+        "read more|follow us|share this|cookie|privacy policy|terms of|" +
+        "listen to|watch:|photo:|credit:|related:|more on this|skip to|" +
+        "edited by |reporting contributed|visual design)",
+    RegexOption.IGNORE_CASE,
+)
+private val BOILERPLATE_ANYWHERE = Regex(
+    "(newsletter, sent|does not offer or accept money for coverage|" +
+        "sign up for our|subscribe to .*newsletter|enable javascript|" +
+        "your web browser is not fully supported)",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun decodeHtmlEntities(text: String): String {
+    var out = text
+        .replace("&nbsp;", " ").replace("&amp;", "&")
+        .replace("&lt;", "<").replace("&gt;", ">")
+        .replace("&quot;", "\"").replace("&#39;", "'")
+        .replace("&apos;", "'").replace("&rsquo;", "’")
+        .replace("&lsquo;", "‘").replace("&rdquo;", "”")
+        .replace("&ldquo;", "“").replace("&mdash;", "—")
+        .replace("&ndash;", "–").replace("&hellip;", "…")
+    out = Regex("&#(\\d+);").replace(out) { m ->
+        m.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: m.value
+    }
+    out = Regex("&#x([0-9a-fA-F]+);").replace(out) { m ->
+        m.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: m.value
+    }
+    return out
+}
+
+/** Tag-stripped, entity-decoded, whitespace-normalized paragraph text. */
+internal fun cleanArticleText(raw: String): String {
+    var text = raw.replace(Regex("(?i)<br\\s*/?>"), "\n")
+    text = text.replace(Regex("<[^>]+>"), " ")
+    text = decodeHtmlEntities(text)
+    // JSON-LD bodies glue sentences ("routes.The U.S."): restore the space.
+    text = text.replace(Regex("([a-z0-9][.!?])([A-Z])"), "$1 $2")
+    return text.replace(Regex("[ \\t]+"), " ")
+        .replace(Regex("\\s*\\n\\s*"), "\n").trim()
+}
+
+private fun articleParagraphs(region: String): List<String> {
+    val seen = mutableSetOf<String>()
+    val out = mutableListOf<String>()
+    for (match in Regex("(?is)<p\\b[^>]*>(.*?)</p>").findAll(region)) {
+        val text = cleanArticleText(match.groupValues[1])
+            .replace("\n", " ").replace(Regex("\\s+"), " ").trim()
+        if (text.length < 40) continue
+        if (BOILERPLATE_START.containsMatchIn(text)) continue
+        if (BOILERPLATE_ANYWHERE.containsMatchIn(text)) continue
+        if (text.count { it == ' ' } < 5) continue // headline/link fragments
+        if (!seen.add(text.lowercase())) continue
+        out.add(text)
+    }
+    return out
+}
+
+/**
+ * Full body from an article page's HTML, or null when the page does
+ * not carry one (paywall stub, video page, bot wall) — the caller
+ * then shows the honest excerpt + Read-at-source state, never a
+ * boilerplate dump dressed as the story.
+ * Order: JSON-LD `articleBody` (CBS), then the densest of
+ * #storytext (NPR) / <article> / <main> / whole page paragraphs.
+ */
+internal fun extractArticleBodyFromHtml(html: String): String? {
+    if (html.isBlank()) return null
+    // 1) JSON-LD articleBody — the publisher's own full text.
+    // Manual scan, NOT a regex capture: the repeated-group pattern
+    // stack-overflowed on CBS's real page (harness proof 2026-12-23).
+    var bestJsonLd: String? = null
+    for (raw in jsonLdArticleBodies(html)) {
+        val decoded = runCatching {
+            Json.decodeFromString<String>("\"" + raw + "\"")
+        }.getOrNull() ?: continue
+        val cleaned = cleanArticleText(decoded)
+        if (bestJsonLd == null || cleaned.length > bestJsonLd.length) {
+            bestJsonLd = cleaned
+        }
+    }
+    if (bestJsonLd != null && bestJsonLd.length >= MIN_FULL_BODY_CHARS) {
+        return bestJsonLd
+    }
+    // 2) Paragraph extraction from the article region.
+    var stripped = html.replace(Regex("(?is)<!--.*?-->"), "")
+    for (tag in listOf(
+        "script", "style", "nav", "header", "footer", "aside",
+        "form", "svg", "iframe", "noscript",
+    )) {
+        stripped = stripped.replace(
+            Regex("(?is)<$tag\\b.*?</$tag>"), "",
+        )
+    }
+    val regions = mutableListOf<String>()
+    Regex("(?is)id=[\"']storytext[\"']").find(stripped)?.let {
+        regions.add(stripped.substring(it.range.first))
+    }
+    for (match in Regex("(?is)<article\\b[^>]*>(.*?)</article>").findAll(stripped)) {
+        regions.add(match.groupValues[1])
+    }
+    Regex("(?is)<main\\b[^>]*>(.*?)</main>").find(stripped)?.let {
+        regions.add(it.groupValues[1])
+    }
+    regions.add(stripped)
+    // Densest region wins, but a named article region within 70% of
+    // the whole page beats the whole page (related-story rails live
+    // outside <article> and must not pad the body).
+    val scored = regions.map { region ->
+        val paras = articleParagraphs(region)
+        paras to paras.sumOf { it.length }
+    }
+    val wholeScore = scored.last().second
+    val chosen = scored.dropLast(1)
+        .filter { it.second >= MIN_FULL_BODY_CHARS && it.second >= wholeScore * 0.7 }
+        .maxByOrNull { it.second }
+        ?: scored.maxByOrNull { it.second }
+        ?: return null
+    val (paras, total) = chosen
+    if (total < 600 || paras.size < 3) return null
+    return paras.joinToString("\n\n")
+}
+
+
+/** Raw (still JSON-escaped) articleBody string values in [html]. */
+private fun jsonLdArticleBodies(html: String): List<String> {
+    val out = mutableListOf<String>()
+    var from = 0
+    while (true) {
+        val key = html.indexOf("\"articleBody\"", from)
+        if (key < 0) break
+        var i = key + "\"articleBody\"".length
+        while (i < html.length && html[i] in " \t\r\n:") i++
+        if (i >= html.length || html[i] != '"') {
+            from = key + 1
+            continue
+        }
+        i++ // opening quote
+        val start = i
+        var escaped = false
+        while (i < html.length) {
+            val c = html[i]
+            if (escaped) escaped = false
+            else if (c == '\\') escaped = true
+            else if (c == '"') break
+            i++
+        }
+        if (i > start) out.add(html.substring(start, i))
+        from = i + 1
+    }
+    return out
+}

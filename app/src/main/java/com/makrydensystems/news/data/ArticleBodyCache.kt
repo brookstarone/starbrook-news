@@ -49,8 +49,34 @@ class ArticleBodyCache(
     fun size(): Int = entries.size
 
     companion object {
-        /** Same article ignoring tracking params (?traffic_source=rss) and fragments. */
-        fun key(articleUrl: String): String =
-            articleUrl.substringBefore('?').substringBefore('#').trim().trimEnd('/')
+        // Query params that never change WHICH article a URL is.
+        private val TRACKING_PARAMS = setOf(
+            "traffic_source", "fbclid", "gclid", "dclid", "msclkid",
+            "mc_cid", "mc_eid", "ref", "referrer", "source", "cmpid",
+            "output", "amp", "outputtype",
+        )
+
+        /**
+         * Same article ignoring tracking params (?traffic_source=rss,
+         * utm_*) and fragments — but KEEPING meaningful query params
+         * (Build 51: stripping the whole query made ?id=1 and ?id=2
+         * the same cache entry, so one story could serve another
+         * story's body). Kept params are sorted so param order does
+         * not split an entry either.
+         */
+        fun key(articleUrl: String): String {
+            val noFragment = articleUrl.substringBefore('#').trim()
+            val base = noFragment.substringBefore('?').trimEnd('/')
+            val query = noFragment.substringAfter('?', "")
+            if (query.isBlank()) return base
+            val kept = query.split('&')
+                .filter { it.isNotBlank() }
+                .filter { param ->
+                    val name = param.substringBefore('=').lowercase()
+                    !name.startsWith("utm_") && name !in TRACKING_PARAMS
+                }
+                .sorted()
+            return if (kept.isEmpty()) base else base + "?" + kept.joinToString("&")
+        }
     }
 }

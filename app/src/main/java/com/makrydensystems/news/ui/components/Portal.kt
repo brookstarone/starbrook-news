@@ -58,7 +58,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.makrydensystems.news.data.AuthResult
-import com.makrydensystems.news.data.MasterRoomStatus
+import com.makrydensystems.news.data.MasterRoomResult
 import com.makrydensystems.news.data.NewsroomPrefs
 import com.makrydensystems.news.data.PortalRepository.ShelfSyncResult
 import com.makrydensystems.news.data.SettingsStore
@@ -82,9 +82,10 @@ import kotlinx.coroutines.launch
 
 /**
  * Portal sign-in, mirroring https://makrydensystems.com/account/:
- * email + password (Supabase Auth password flow), "keep me signed in"
- * (the session persists like the portal's mk-portal-session), and
- * friendly errors — never a raw Supabase message. The caller owns
+ * email + password (Makryden account on Cloudflare), "keep me
+ * signed in" (the session persists like the portal's
+ * mk-portal-session), and friendly errors — never a raw server
+ * message. The caller owns
  * the auth call and passes back [error] in plain language, e.g.
  * "That email and password didn't match — check them and try again."
  * or "We couldn't reach the sign-in service. Check your connection
@@ -318,8 +319,12 @@ private class PortalViewModel(private val container: AppContainer) : ViewModel()
     private val _syncMessage = MutableStateFlow<String?>(null)
     val syncMessage: StateFlow<String?> = _syncMessage.asStateFlow()
 
-    private val _masterCards = MutableStateFlow<List<MasterRoomStatus>>(emptyList())
-    val masterCards: StateFlow<List<MasterRoomStatus>> = _masterCards.asStateFlow()
+    private val _masterResult =
+        MutableStateFlow<MasterRoomResult?>(null)
+    val masterResult: StateFlow<MasterRoomResult?> =
+        _masterResult.asStateFlow()
+    private val _masterLoading = MutableStateFlow(false)
+    val masterLoading: StateFlow<Boolean> = _masterLoading.asStateFlow()
 
     private val _chat = MutableStateFlow<List<ChatMessage>>(emptyList())
     val chat: StateFlow<List<ChatMessage>> = _chat.asStateFlow()
@@ -380,8 +385,31 @@ private class PortalViewModel(private val container: AppContainer) : ViewModel()
         }
         _syncMessage.value = syncResult.userMessage
         if (StarBrookApi.isOperator(email)) {
-            _masterCards.value = runCatching { repo.masterRoomStatus() }.getOrDefault(emptyList())
+            loadMasterRoom()
         }
+    }
+
+    /** Master Room status with honest states: loading, cards, or a
+     * named failure with a retry — never an empty list that reads
+     * as "the newsroom is quiet" when the backend is unreachable. */
+    private suspend fun loadMasterRoom() {
+        _masterLoading.value = true
+        try {
+            _masterResult.value = repo.masterRoomStatus()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _masterResult.value = MasterRoomResult.Unavailable(
+                "The Master Room couldn't be reached — check your " +
+                    "connection and try again.",
+            )
+        } finally {
+            _masterLoading.value = false
+        }
+    }
+
+    fun refreshMasterRoom() {
+        viewModelScope.launch { loadMasterRoom() }
     }
 
     fun signIn(email: String, password: String, keepSignedIn: Boolean) {
@@ -445,7 +473,7 @@ private class PortalViewModel(private val container: AppContainer) : ViewModel()
         viewModelScope.launch {
             auth.signOut()
             _email.value = null
-            _masterCards.value = emptyList()
+            _masterResult.value = null
             _chat.value = emptyList()
             _syncMessage.value = null
             _notice.value = "Signed out. Your saves stay on this device."
@@ -579,7 +607,8 @@ fun PortalHubScreen(
     val prefs by vm.prefs.collectAsState()
     val prefsSavedMessage by vm.prefsSavedMessage.collectAsState()
     val syncMessage by vm.syncMessage.collectAsState()
-    val masterCards by vm.masterCards.collectAsState()
+    val masterResult by vm.masterResult.collectAsState()
+    val masterLoading by vm.masterLoading.collectAsState()
     val chat by vm.chat.collectAsState()
     val chatSending by vm.chatSending.collectAsState()
     val savedCount by vm.savedCount.collectAsState()
@@ -744,14 +773,25 @@ fun PortalHubScreen(
                             style = StarBrookType.bodySmall,
                             color = StarBrookColors.textSecondary,
                         )
-                        if (masterCards.isEmpty()) {
+                        val result = masterResult
+                        if (masterLoading && result == null) {
                             Text(
-                                text = "No status to show right now — the newsroom is quiet, or the Master Room couldn't be reached.",
+                                text = "Loading newsroom status…",
                                 style = StarBrookType.bodySmall,
                                 color = StarBrookColors.textSecondary,
                             )
-                        } else {
-                            for (card in masterCards) {
+                        } else if (result is MasterRoomResult.Unavailable) {
+                            Text(
+                                text = result.message,
+                                style = StarBrookType.bodySmall,
+                                color = StarBrookColors.textSecondary,
+                            )
+                            PortalOutlineButton(
+                                text = "Try again",
+                                onClick = vm::refreshMasterRoom,
+                            )
+                        } else if (result is MasterRoomResult.Cards) {
+                            for (card in result.cards) {
                                 MasterRoomCard(
                                     title = card.title,
                                     subtitle = card.subtitle,
@@ -1342,7 +1382,8 @@ private fun PortalNotice(text: String, alert: Boolean = false) {
 // Sign-in / create-account form (Hub). CREATE ACCOUNT is as prominent as
 // sign-in — two equal buttons at the top, not a small link underneath.
 // One plain line says what an account gets you. Email confirmation
-// follows the web portal: Supabase emails a confirmation link, and the
+// follows the web portal: the account service emails a
+// confirmation link, and the
 // form says "check your inbox" when the account is created but not yet
 // confirmed. Passwords are never shown, never logged, never submitted
 // while loading.

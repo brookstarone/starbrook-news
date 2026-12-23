@@ -72,6 +72,9 @@ import com.makrydensystems.news.data.model.RadarFrame
 import com.makrydensystems.news.data.model.WeatherAlert
 import com.makrydensystems.news.data.model.WeatherBundle
 import com.makrydensystems.news.data.model.ZipLocation
+import com.makrydensystems.news.data.model.reconciledAt
+import com.makrydensystems.news.data.model.upcomingHourlyAt
+import com.makrydensystems.news.data.model.weatherPlaceLabel
 import com.makrydensystems.news.ui.components.EmptyState
 import com.makrydensystems.news.ui.components.ErrorState
 import com.makrydensystems.news.ui.components.PortalGoldButton
@@ -234,7 +237,8 @@ private class WeatherViewModel(
                                 lat = cached.lat,
                                 lon = cached.lon,
                                 radarLoading = !radarFresh,
-                                stale = cacheAgeMs >= 60L * 60 * 1000,
+                                stale = cacheAgeMs >= 30L * 60 * 1000 ||
+                                    cached.bundle.hourly.isEmpty(),
                             ),
                         )
                     }
@@ -436,10 +440,27 @@ private fun todayHighLow(bundle: WeatherBundle): String {
  * Callers pass the UPCOMING hours only — a past hour's chance must
  * not set the "highest chance" for the hours ahead.
  */
-private fun expectedRainText(hours: List<HourlyPeriod>): String {
+internal fun expectedRainText(
+    hours: List<HourlyPeriod>,
+    daily: List<DailyForecast> = emptyList(),
+    updating: Boolean = false,
+): String {
     val next = hours.take(12)
     val chances = next.mapNotNull { it.precipitationChancePct }
-    if (chances.isEmpty()) return "Rain outlook unavailable right now."
+    if (chances.isEmpty()) {
+        // Build 51: hourly PoP missing/expired must not read as a
+        // dead "unavailable" when the daily forecast carries a rain
+        // chance — say that instead. Only with no rain data anywhere
+        // is it honestly unavailable (or updating, when a refresh is
+        // already running behind a stale cache).
+        val dailyChance = daily.take(2).mapNotNull { it.precipitationChancePct }.maxOrNull()
+        return when {
+            dailyChance == null && updating -> "Rain outlook updating…"
+            dailyChance == null -> "Rain outlook unavailable right now."
+            dailyChance <= 0 -> "No rain expected today."
+            else -> "Chance of rain today: $dailyChance%."
+        }
+    }
     val max = chances.max()
     if (max <= 0) return "No rain expected in the next 12 hours."
     val peak = next.firstOrNull { it.precipitationChancePct == max }
@@ -459,14 +480,7 @@ private fun expectedRainText(hours: List<HourlyPeriod>): String {
 internal fun upcomingHourly(
     hours: List<HourlyPeriod>,
     nowMillis: Long = System.currentTimeMillis(),
-): List<HourlyPeriod> =
-    hours.filter { hour ->
-        runCatching {
-            val start = OffsetDateTime.parse(hour.startTime)
-                .toInstant().toEpochMilli()
-            start + 60L * 60 * 1000 > nowMillis
-        }.getOrDefault(true)
-    }
+): List<HourlyPeriod> = upcomingHourlyAt(hours, nowMillis)
 
 /**
  * A day's high/low as fractions of the week's range, for the 7-day
@@ -863,8 +877,13 @@ fun WeatherScreen(
                 onRetry = { vm.retry() },
             )
             is WeatherState.Ready -> {
-                val bundle = s.bundle
+                // Single truth at render (Build 51): hero, hourly
+                // "Now" and rain all read the hour containing now,
+                // even when this Ready came from an older cache.
+                val bundle = s.bundle.reconciledAt(System.currentTimeMillis())
                 val current = bundle.current
+                val placeLabel = weatherPlaceLabel(s.placeName, s.zip)
+                val isStale = s.stale || bundle.hourly.isEmpty()
                 // Upcoming hours only (2026-12-01 UI upgrade): the
                 // hourly strip, the trend line and the rain outlook all
                 // read this list, so a cached hour that already ended
@@ -877,7 +896,7 @@ fun WeatherScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Weather for ${s.placeName}",
+                        text = "Weather for $placeLabel",
                         style = StarBrookType.title,
                         color = StarBrookColors.textPrimary,
                         modifier = Modifier.weight(1f, fill = false),
@@ -894,9 +913,9 @@ fun WeatherScreen(
                 }
                 // R-21: this forecast is the last good one — the refresh
                 // failed, so say so instead of passing it off as fresh.
-                if (s.stale) {
+                if (isStale) {
                     Text(
-                        text = "Showing the last forecast for ${s.placeName} while we refresh.",
+                        text = "Showing the last forecast for $placeLabel while we refresh.",
                         style = StarBrookType.bodySmall,
                         color = StarBrookColors.textSecondary,
                     )
@@ -940,7 +959,7 @@ fun WeatherScreen(
                                     color = StarBrookColors.textPrimary,
                                 )
                                 Text(
-                                    text = s.placeName,
+                                    text = placeLabel,
                                     style = StarBrookType.bodySmall,
                                     color = StarBrookColors.textSecondary,
                                 )
@@ -989,7 +1008,7 @@ fun WeatherScreen(
                 // Expected rain — NWS precipitation chances, next 12 hours.
                 SectionHeader(title = "Expected rain")
                 Text(
-                    text = expectedRainText(upcomingHours),
+                    text = expectedRainText(upcomingHours, bundle.daily, updating = isStale),
                     style = StarBrookType.bodySmall,
                     color = StarBrookColors.textSecondary,
                 )
@@ -1045,7 +1064,7 @@ fun WeatherScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Midday video for ${s.zip}",
+                                text = "Midday video for $placeLabel",
                                 style = StarBrookType.body,
                                 color = StarBrookColors.textPrimary,
                                 modifier = Modifier.weight(1f),
@@ -1058,7 +1077,7 @@ fun WeatherScreen(
                                 onClick = {
                                     onPlayVideo(
                                         videoUrl,
-                                        "StarBrook Weather Midday — ${s.zip}",
+                                        "StarBrook Weather Midday — $placeLabel",
                                     )
                                 },
                                 fillWidth = false,
@@ -1077,7 +1096,7 @@ fun WeatherScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "Midday video for ${s.zip}",
+                                text = "Midday video for $placeLabel",
                                 style = StarBrookType.body,
                                 color = StarBrookColors.textPrimary,
                             )

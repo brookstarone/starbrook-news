@@ -1,5 +1,6 @@
 package com.makrydensystems.news.data.model
 
+import java.time.OffsetDateTime
 import kotlinx.serialization.Serializable
 
 /**
@@ -10,7 +11,12 @@ import kotlinx.serialization.Serializable
  * NWS (api.weather.gov) is the only forecast source.
  */
 
-// Current conditions, taken from the first hourly forecast period.
+// Current conditions, taken from the hourly period that CONTAINS now
+// (Build 51: the first period in a cached bundle is an old hour once
+// time passes — hero said a stale 43 while the hourly strip, which
+// drops ended hours, led with a different temp. One truth: current
+// always equals the first not-yet-ended hourly period; see
+// [WeatherBundle.reconciledAt]).
 @Serializable
 data class CurrentConditions(
     val temperatureF: Int,
@@ -25,7 +31,10 @@ data class CurrentConditions(
     val iconUrl: String?,
     // NWS probabilityOfPrecipitation for the current hour (0-100), null
     // when NWS omits it.
-    val precipitationChancePct: Int?,
+    val precipitationChancePct: Int? = null,
+    // ISO-8601 start of the hourly period these conditions came from.
+    // Default keeps pre-Build-51 cached bundles decodable.
+    val periodStartTime: String? = null,
 )
 
 @Serializable
@@ -35,7 +44,9 @@ data class HourlyPeriod(
     val shortForecast: String,
     val isDaytime: Boolean,
     // NWS probabilityOfPrecipitation (0-100), null when NWS omits it.
-    val precipitationChancePct: Int?,
+    // Default: a cached bundle written before this field existed must
+    // still decode (missing field used to kill the whole cache read).
+    val precipitationChancePct: Int? = null,
 )
 
 @Serializable
@@ -47,7 +58,7 @@ data class DailyForecast(
     val iconUrl: String?,
     // Highest NWS probabilityOfPrecipitation across the day/night pair
     // (0-100), null when NWS omits it.
-    val precipitationChancePct: Int?,
+    val precipitationChancePct: Int? = null,
 )
 
 @Serializable
@@ -94,3 +105,62 @@ data class RadarFrame(
     val time: Long,
     val path: String,
 )
+
+/** Epoch ms an hourly period starts, or null when unparsable. */
+fun hourlyStartMs(startTime: String): Long? =
+    runCatching { OffsetDateTime.parse(startTime).toInstant().toEpochMilli() }.getOrNull()
+
+/**
+ * Hours still to come at [nowMillis]: a period counts while its hour
+ * has not ended (start + 1h > now). Unparsable start times are kept —
+ * a bad timestamp must never drop a real hour.
+ */
+fun upcomingHourlyAt(hours: List<HourlyPeriod>, nowMillis: Long): List<HourlyPeriod> =
+    hours.filter { hour ->
+        val start = hourlyStartMs(hour.startTime) ?: return@filter true
+        start + 60L * 60 * 1000 > nowMillis
+    }
+
+/**
+ * Single-truth reconcile (Build 51, phone: stale 43 hero vs a
+ * different hourly lead, rain "unavailable"): at render/fetch time,
+ * drop ended hours and re-derive current temperature / condition /
+ * rain chance from the first hour that has not ended, so the hero,
+ * the hourly "Now" cell and the rain outlook can never disagree.
+ * Daily rows before the current hour's calendar date are dropped too
+ * (a cached bundle's "today" is yesterday by the next morning).
+ * When every hour has ended the bundle is returned with an empty
+ * hourly list — the caller must label it stale/updating, never
+ * present its current temp as live. Pure; clock injected.
+ */
+fun WeatherBundle.reconciledAt(nowMillis: Long): WeatherBundle {
+    val upcoming = upcomingHourlyAt(hourly, nowMillis)
+    val lead = upcoming.firstOrNull()
+    val today = lead?.startTime?.take(10)
+    return copy(
+        current = if (lead == null) current else current.copy(
+            temperatureF = lead.temperatureF,
+            condition = lead.shortForecast.ifBlank { current.condition },
+            shortForecast = lead.shortForecast.ifBlank { current.shortForecast },
+            precipitationChancePct = lead.precipitationChancePct
+                ?: current.precipitationChancePct,
+            periodStartTime = lead.startTime,
+        ),
+        hourly = upcoming,
+        daily = if (today == null) daily else daily.filter { it.date >= today },
+    )
+}
+
+/**
+ * The place label the UI may show. Never a bare ZIP (Build 51: the
+ * ZIP was visible on screen; signed-out/default must not surface
+ * one): a blank label, the ZIP itself, or any 5-digit string becomes
+ * "your area".
+ */
+fun weatherPlaceLabel(placeName: String?, zip: String? = null): String {
+    val clean = placeName?.trim().orEmpty()
+    if (clean.isBlank() || clean == zip?.trim() || clean.matches(Regex("\\d{5}"))) {
+        return "your area"
+    }
+    return clean
+}

@@ -26,7 +26,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.makrydensystems.news.ui.theme.StarBrookBorders
 import com.makrydensystems.news.ui.theme.StarBrookColors
+import com.makrydensystems.news.ui.theme.StarBrookSpacing
 import com.makrydensystems.news.ui.theme.StarBrookType
 
 /**
@@ -64,8 +66,8 @@ private fun Modifier.shimmer(): Modifier = composed {
 fun SkeletonCard(modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(vertical = StarBrookSpacing.rowVertical),
+            verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.stack),
         ) {
             Box(
                 modifier = Modifier
@@ -92,14 +94,19 @@ fun SkeletonCard(modifier: Modifier = Modifier) {
                     .shimmer(),
             )
         }
-        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
+        HorizontalDivider(
+            color = StarBrookColors.border,
+            thickness = StarBrookBorders.hairline,
+        )
     }
 }
 
 /** [count] skeleton cards, spaced like the real list. */
 @Composable
 fun SkeletonList(count: Int) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // Rows carry their own padding and hairline; no extra gap, so a
+    // skeleton list has exactly the rhythm of the real list.
+    Column {
         repeat(count.coerceIn(1, 10)) {
             SkeletonCard()
         }
@@ -122,11 +129,14 @@ fun EmptyState(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 48.dp),
+            .padding(
+                horizontal = StarBrookSpacing.pageBottom,
+                vertical = 40.dp,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.stackLoose),
     ) {
-        LiveStarMark(size = 56.dp)
+        LiveStarMark(size = 52.dp)
         Text(
             text = title,
             style = StarBrookType.title,
@@ -135,7 +145,7 @@ fun EmptyState(
         )
         Text(
             text = body,
-            style = StarBrookType.bodySmall,
+            style = StarBrookType.deck,
             color = StarBrookColors.textSecondary,
             textAlign = TextAlign.Center,
         )
@@ -143,7 +153,12 @@ fun EmptyState(
             // One button system (2026-12-01): the old bare gold Button
             // had no fixed height and read smaller than every other
             // primary button. Same label, same onClick.
-            PortalGoldButton(text = actionLabel, onClick = onAction)
+            PortalGoldButton(
+                text = actionLabel,
+                onClick = onAction,
+                fillWidth = false,
+                modifier = Modifier.padding(top = StarBrookSpacing.stackTight),
+            )
         }
     }
 }
@@ -162,13 +177,16 @@ fun ErrorState(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 48.dp),
+            .padding(
+                horizontal = StarBrookSpacing.pageBottom,
+                vertical = 40.dp,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.stackLoose),
     ) {
         Box(
             modifier = Modifier
-                .size(56.dp)
+                .size(52.dp)
                 .background(StarBrookColors.surfaceVariant, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
@@ -186,12 +204,17 @@ fun ErrorState(
         )
         Text(
             text = message,
-            style = StarBrookType.bodySmall,
+            style = StarBrookType.deck,
             color = StarBrookColors.textSecondary,
             textAlign = TextAlign.Center,
         )
         // One button system (2026-12-01): same "Try again", now the
         // 48dp gold primary every other retry in the app uses.
-        PortalGoldButton(text = "Try again", onClick = onRetry)
+        PortalGoldButton(
+            text = "Try again",
+            onClick = onRetry,
+            fillWidth = false,
+            modifier = Modifier.padding(top = StarBrookSpacing.stackTight),
+        )
     }
 }

@@ -40,8 +40,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import com.makrydensystems.news.ui.components.PortalOutlineButton
+import com.makrydensystems.news.ui.components.BackLink
+import com.makrydensystems.news.ui.components.PortalGoldButton
 import com.makrydensystems.news.ui.theme.StarBrookColors
+import com.makrydensystems.news.ui.theme.StarBrookShapes
+import com.makrydensystems.news.ui.theme.StarBrookSpacing
 import com.makrydensystems.news.ui.theme.StarBrookType
 
 /**
@@ -149,7 +152,7 @@ fun VideoScreen(
                 color = StarBrookColors.gold,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(16.dp)
+                    .padding(StarBrookSpacing.screen)
                     .clickable { isFullscreen = false },
             )
         }
@@ -159,22 +162,15 @@ fun VideoScreen(
                 .fillMaxSize()
                 .background(StarBrookColors.background)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = StarBrookSpacing.screen),
         ) {
-            Text(
-                text = "‹ Back",
-                style = StarBrookType.label,
-                color = StarBrookColors.gold,
-                modifier = Modifier
-                    .padding(vertical = 12.dp)
-                    .clickable(onClick = onBack),
-            )
+            BackLink(onBack = onBack)
             if (url.isBlank()) {
                 Text(
                     text = "Video link unavailable.",
-                    style = StarBrookType.body,
+                    style = StarBrookType.deck,
                     color = StarBrookColors.textSecondary,
-                    modifier = Modifier.padding(vertical = 24.dp),
+                    modifier = Modifier.padding(vertical = StarBrookSpacing.sectionGap),
                 )
             } else {
                 // Briefings are 9:16 portrait (1080x1920). A 16:9 box
@@ -184,7 +180,9 @@ fun VideoScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(480.dp),
+                        .height(480.dp)
+                        .androidx.compose.ui.draw.clip(StarBrookShapes.card)
+                        .background(StarBrookColors.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
                     val activePlayer = player
@@ -203,30 +201,29 @@ fun VideoScreen(
                     ) {
                         CircularProgressIndicator(
                             color = StarBrookColors.gold,
-                            modifier = Modifier.size(48.dp),
+                            modifier = Modifier.size(StarBrookSpacing.controlHeight),
                         )
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(StarBrookSpacing.stackXl))
             Text(
                 text = title,
                 style = StarBrookType.title,
                 color = StarBrookColors.textPrimary,
             )
             if (errorMessage != null) {
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(StarBrookSpacing.stackLoose))
                 Text(
                     text = errorMessage,
-                    style = StarBrookType.bodySmall,
-                    color = StarBrookColors.liveRed,
+                    style = StarBrookType.deck,
+                    color = StarBrookColors.redsoft,
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                // One button system (2026-12-01): retry is an action, not
-                // a text link — a real gold-outline button, labelled
-                // "Try again" like every other retry in the app (the old
-                // label was "Tap to retry"). Same onClick.
-                PortalOutlineButton(
+                Spacer(modifier = Modifier.height(StarBrookSpacing.stackLoose))
+                // Retry is the primary action here: the gold button,
+                // labelled "Try again" like every other retry in the
+                // app (ErrorState included). Same onClick.
+                PortalGoldButton(
                     text = "Try again",
                     onClick = {
                         playerError = null
@@ -235,7 +232,7 @@ fun VideoScreen(
                     },
                 )
             }
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(StarBrookSpacing.pageBottom))
         }
     }
 }

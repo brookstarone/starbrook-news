@@ -1,8 +1,6 @@
 package com.makrydensystems.news.data
 
 import android.util.Log
-import com.makrydensystems.news.data.StarBrookApi.SUPABASE_ANON_KEY
-import com.makrydensystems.news.data.StarBrookApi.SUPABASE_URL
 import com.makrydensystems.news.data.local.AppDatabase
 import com.makrydensystems.news.data.model.SavedStoryEntity
 import kotlinx.coroutines.CancellationException
@@ -19,9 +17,13 @@ import java.io.IOException
 import java.security.MessageDigest
 
 // ---------------------------------------------------------------------------
-// Portal data — Newsroom prefs, Shelf sync, Master Room. All three ride
-// the same authed() pattern as the web portal (portal.js): apikey +
-// Bearer access token, RLS limiting every row to the signed-in user.
+// Portal data — Newsroom prefs, Shelf sync, Master Room. All three
+// ride the Cloudflare shelf-auth D1 API (PORTAL_API_BASE, live since
+// 2026-12-18; this app was the last client still calling the
+// egress-restricted Supabase project, so every call here 402'd from
+// the phone). The /api/sb Pages Function mimics the Supabase wire
+// shapes below and scopes every row to the Bearer token's user
+// server-side — no anon key, no apikey header.
 // Every call here is best-effort from the UI's point of view: a failure
 // never wipes local data and never crashes — local Room / DataStore is
 // always the source of truth on screen, the server is the sync target.
@@ -67,16 +69,16 @@ import java.security.MessageDigest
 //     PATCH /rest/v1/shelf_items?user_id=eq.<uid>&url_hash=eq.<hash>
 //     body { deleted: true }.
 //
-//   master-room (CONTRACT.md): POST /functions/v1/master-room with
-//     { action: "status" } / { action: "chat", message }, Bearer token,
-//     verify_jwt=false by design, in-function callerEmail() operator
-//     gate. WARNING — the function's exact response shape was NOT
-//     verifiable from any local copy (no master-room source in the
-//     workdir); the parsing below is deliberately lenient (it accepts
-//     "cards" / "status" / "reply" / "message" / "text" in any nesting)
-//     and the Hub shows "couldn't load" instead of crashing when the
-//     shape differs. Verify against the live function before relying
-//     on the chat path.
+//   master-room (Cloudflare port, 2026-12-22): GET
+//     /functions/v1/master-room?action=overview (Bearer token,
+//     operator gate server-side) returns {ok, subscribers{count},
+//     resend{capPerDay,usedToday,headroom}, sends, gate, monitor,
+//     feedHealth, videos, system{newsroomStatus}}; POST
+//     {action:"chat",message} returns {ok,reply}. Verified live
+//     2026-12-23: unauthenticated overview = 401 "Sign in first."
+//     (was 404/402). Empty gate/monitor/feedHealth sections mean
+//     "not reported by this backend" — they are never rendered as
+//     healthy "Live" cards.
 //
 // "How Saved works" policy (enforced here, surfaced in the Hub):
 //   guest saves stay local-only (Room saved_stories, this device);
@@ -95,6 +97,19 @@ data class MasterRoomStatus(
     val statusLabel: String,
     val statusIsAlert: Boolean = false,
 )
+
+/**
+ * Master Room status outcome — loading / cards / unreachable are
+ * three different truths. Returning an empty list for all of them
+ * made a dead backend read as "the newsroom is quiet".
+ */
+sealed interface MasterRoomResult {
+    data class Cards(val cards: List<MasterRoomStatus>) : MasterRoomResult
+    /** Signed out, or not an operator — the section stays hidden. */
+    data object NotOperator : MasterRoomResult
+    /** The call failed; [message] is plain language for the Hub. */
+    data class Unavailable(val message: String) : MasterRoomResult
+}
 
 /** The signed-in user's Newsroom prefs as stored in news_subs. */
 data class NewsroomPrefs(
@@ -166,9 +181,19 @@ class PortalRepository(
             body, token,
         )
         val patchResult = runCatching { execute(patch) }
-        if (patchResult.isSuccess) return@withContext
+        // Cloudflare (like PostgREST) answers a PATCH that matched no
+        // row with 200 + [] — that is NOT a save. Only a non-empty
+        // result counts; otherwise fall through to the first-row
+        // POST. (Before this, a first save "succeeded" into thin air
+        // and the Hub said Saved.)
+        if (patchResult.isSuccess &&
+            runCatching { JSONArray(patchResult.getOrThrow()).length() > 0 }
+                .getOrDefault(false)
+        ) return@withContext
         // No row to patch (or the PATCH failed) — try the first-subscribe
-        // POST, exactly like portal news.js #btn-subscribe.
+        // POST, exactly like portal news.js #btn-subscribe. A failed
+        // POST now throws: the Hub must say "saved on this device",
+        // never claim a server save that did not happen.
         val postBody = JSONObject().apply {
             put("user_id", uid)
             put("email", email)
@@ -179,9 +204,7 @@ class PortalRepository(
             if (prefs.sections == null) put("sections", JSONObject.NULL)
             else put("sections", JSONArray(prefs.sections))
         }.toString()
-        runCatching {
-            execute(restRequest("POST", "/rest/v1/news_subs", postBody, token))
-        }
+        execute(restRequest("POST", "/rest/v1/news_subs", postBody, token))
     }
 
     /**
@@ -309,7 +332,11 @@ class PortalRepository(
         val userMessage: String
             get() = when (this) {
                 is Success -> "Shelf synced across your devices."
-                is Partial -> "Some saves didn't sync — try Sync again. Your saves are safe on this device."
+                is Partial -> if (pullFailed && failed == 0) {
+                    "Your saves went up, but the Shelf couldn't be read back — try Sync again."
+                } else {
+                    "Some saves didn't sync — try Sync again. Your saves are safe on this device."
+                }
                 NoSession -> "Sign in to sync your Shelf — your saves are safe on this device."
                 Offline -> "Couldn't reach the Shelf sync — your saves are safe on this device and will sync later."
                 Unauthorized -> "Your sign-in expired — sign in again to sync your Shelf."
@@ -361,6 +388,7 @@ class PortalRepository(
         // --- Pull (best-effort: a failed pull must not block the push) ---
         var pulled = 0
         var pullFailed = false
+        var pullFailure: ShelfSyncResult? = null
         // Server rows by BOTH hash forms (Build 42 video fix): the web
         // Shelf writes id=crypto.randomUUID() and url_hash=SHA-1(raw
         // url); the app writes a deterministic id and the canonical
@@ -406,13 +434,21 @@ class PortalRepository(
             throw e
         } catch (e: Exception) {
             pullFailed = true
+            pullFailure = shelfSyncFailureOf(e)
             logShelfFailure("pull", e)
+            // A dead session will fail every push the same way —
+            // say so once, honestly, instead of hammering the API
+            // once per saved story and reporting a vague Partial.
+            if (pullFailure is ShelfSyncResult.Unauthorized) {
+                return@withContext ShelfSyncResult.Unauthorized
+            }
         }
         // --- Push: every local row upserts (merge-duplicates on id
         // converges re-saves to one row). One bad row must not abort
         // the rest — record it and keep going. ---
         var pushed = 0
         var failed = 0
+        var pushUnauthorized = false
         val refreshedLocal = db.savedStoryDao().savedStories().first()
         for (row in refreshedLocal) {
             try {
@@ -459,6 +495,7 @@ class PortalRepository(
                     pushed++
                 } else {
                     failed++
+                    if (e.status == 401) pushUnauthorized = true
                     logShelfFailure("push", e)
                 }
             } catch (e: Exception) {
@@ -468,6 +505,11 @@ class PortalRepository(
         }
         when {
             failed == 0 && !pullFailed -> ShelfSyncResult.Success(pushed, pulled)
+            // Nothing landed and the session is dead / the network is
+            // down: name that, not a vague Partial.
+            pushed == 0 && pushUnauthorized -> ShelfSyncResult.Unauthorized
+            pushed == 0 && pullFailure is ShelfSyncResult.Offline ->
+                ShelfSyncResult.Offline
             else -> ShelfSyncResult.Partial(pushed, failed, pullFailed)
         }
     }
@@ -500,7 +542,7 @@ class PortalRepository(
         val request = restRequest(
             "GET",
             "/rest/v1/shelf_items?select=id,url,url_hash,title,source_name,snippet," +
-                "published_ms,saved_at_ms,deleted,archived" +
+                "image_url,published_ms,saved_at_ms,deleted,archived" +
                 "&user_id=eq.$uid&deleted=eq.false&order=saved_at_ms.desc&limit=500",
             null, token,
         )
@@ -524,6 +566,7 @@ class PortalRepository(
                 title = o.optString("title"),
                 source = o.optString("source_name"),
                 snippet = o.optString("snippet").takeIf { it.isNotBlank() },
+                image = o.optString("image_url").takeIf { it.isNotBlank() },
                 publishedMs = o.optLong("published_ms", 0L),
                 savedAtMs = o.optLong("saved_at_ms", System.currentTimeMillis()),
                 deleted = false,
@@ -534,7 +577,7 @@ class PortalRepository(
             items += RemoteShelfItem(
                 id = o.optString("id"),
                 urlHash = o.optString("url_hash"),
-                url = "", title = "", source = null, snippet = null,
+                url = "", title = "", source = null, snippet = null, image = null,
                 publishedMs = 0L, savedAtMs = 0L, deleted = true,
             )
         }
@@ -583,20 +626,47 @@ class PortalRepository(
 
     // --- Master Room (operators only; data only) ---
 
-    /** Operator status cards. The live function contract (web
-     * master-room.js) is GET ?action=overview returning
-     * {subscribers,sends,gate,monitor,feedHealth,videos,system} —
-     * NOT POST {action:"status"} (Build 42 video fix: that unknown
-     * action is why the Hub always said "No status to show"). */
-    suspend fun masterRoomStatus(): List<MasterRoomStatus> = withContext(Dispatchers.IO) {
-        val token = auth.validAccessToken() ?: return@withContext emptyList()
+    /** Operator status cards from the Cloudflare Master Room
+     * overview. Failure is a named result, never an empty list
+     * pretending the newsroom is quiet. */
+    suspend fun masterRoomStatus(): MasterRoomResult = withContext(Dispatchers.IO) {
+        val token = auth.validAccessToken()
+            ?: return@withContext MasterRoomResult.NotOperator
         val email = auth.sessionEmail()
-        if (!StarBrookApi.isOperator(email)) return@withContext emptyList()
-        val data = runCatching {
+        if (!StarBrookApi.isOperator(email)) {
+            return@withContext MasterRoomResult.NotOperator
+        }
+        val data = try {
             JSONObject(execute(functionGetRequest(token, "overview")))
-        }.getOrNull() ?: return@withContext emptyList()
-        if (data.optBoolean("ok", true) == false) return@withContext emptyList()
-        parseStatusCards(data).ifEmpty { parseOverviewCards(data) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: PortalApiException) {
+            return@withContext MasterRoomResult.Unavailable(
+                when (e.status) {
+                    401 -> "Your sign-in expired — sign in again to open the Master Room."
+                    403 -> "This account doesn't have Master Room access."
+                    else -> "The Master Room couldn't be reached — try again in a minute."
+                },
+            )
+        } catch (e: Exception) {
+            return@withContext MasterRoomResult.Unavailable(
+                "The Master Room couldn't be reached — check your connection and try again.",
+            )
+        }
+        if (data.optBoolean("ok", true) == false) {
+            return@withContext MasterRoomResult.Unavailable(
+                data.optString("error")
+                    .ifBlank { "The Master Room couldn't be reached — try again in a minute." },
+            )
+        }
+        val cards = parseStatusCards(data).ifEmpty { parseOverviewCards(data) }
+        if (cards.isEmpty()) {
+            MasterRoomResult.Unavailable(
+                "The Master Room answered, but sent no status to show.",
+            )
+        } else {
+            MasterRoomResult.Cards(cards)
+        }
     }
 
     /** One CADE chat round-trip. Returns CADE's reply text, or null when
@@ -639,8 +709,7 @@ class PortalRepository(
         prefer: String? = null,
     ): Request {
         val builder = Request.Builder()
-            .url(SUPABASE_URL + path)
-            .header("apikey", SUPABASE_ANON_KEY)
+            .url(PORTAL_API_BASE + path)
             .header("Authorization", "Bearer $token")
             .header("Content-Type", "application/json")
         if (prefer != null) builder.header("Prefer", prefer)
@@ -657,16 +726,14 @@ class PortalRepository(
 
     private fun functionGetRequest(token: String, action: String): Request =
         Request.Builder()
-            .url(SUPABASE_URL + "/functions/v1/master-room?action=$action")
-            .header("apikey", SUPABASE_ANON_KEY)
+            .url(PORTAL_API_BASE + "/functions/v1/master-room?action=$action")
             .header("Authorization", "Bearer $token")
             .get()
             .build()
 
     private fun functionRequest(token: String, bodyJson: String): Request =
         Request.Builder()
-            .url(SUPABASE_URL + "/functions/v1/master-room")
-            .header("apikey", SUPABASE_ANON_KEY)
+            .url(PORTAL_API_BASE + "/functions/v1/master-room")
             .header("Authorization", "Bearer $token")
             .header("Content-Type", "application/json")
             .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
@@ -825,70 +892,112 @@ class PortalRepository(
             return emptyList()
         }
 
-        /** Overview shape -> cards: one card per top-level section
-         * (monitor / feedHealth / videos / system / subscribers /
-         * sends / gate), subtitle = its scalar fields, alert when
-         * the section reports trouble. Unknown sections still render
-         * generically so a server addition never reads as "quiet". */
+        /**
+         * Cloudflare overview shape -> cards (2026-12-22 port):
+         * subscribers{count}, resend{capPerDay,usedToday,headroom},
+         * videos{manifest{latest},recent[]},
+         * system{newsroomStatus{breaking{sentToday,cap,live},
+         * editions{morning{stories,ok},evening{...}}}}.
+         * gate/monitor/feedHealth arrive EMPTY from this backend
+         * (their rows live elsewhere) — rendering them as "Live"
+         * was a fake healthy signal, so empty sections are omitted
+         * entirely. Unknown non-empty sections still render
+         * generically so a server addition never reads as "quiet".
+         */
         fun parseOverviewCards(data: JSONObject): List<MasterRoomStatus> {
-            val titles = linkedMapOf(
-                "monitor" to "Breaking monitor",
-                "feedHealth" to "Feed health",
-                "videos" to "Videos",
-                "system" to "System",
-                "subscribers" to "Subscribers",
-                "sends" to "Email sends",
-                "gate" to "QC gate",
-            )
             val cards = mutableListOf<MasterRoomStatus>()
-            val keys = (titles.keys + data.keys().asSequence().toList())
-                .distinct().filter { it != "ok" }
-            for (key in keys) {
+            data.optJSONObject("subscribers")?.let { subs ->
+                if (subs.has("count")) {
+                    val count = subs.optInt("count", 0)
+                    cards += MasterRoomStatus(
+                        title = "Subscribers",
+                        subtitle = "$count on the email list",
+                        statusLabel = count.toString(),
+                    )
+                }
+            }
+            val status = data.optJSONObject("system")
+                ?.optJSONObject("newsroomStatus")
+            status?.optJSONObject("breaking")?.let { b ->
+                cards += MasterRoomStatus(
+                    title = "Breaking today",
+                    subtitle = "${b.optInt("sentToday", 0)} of " +
+                        "${b.optInt("cap", 0)} sent",
+                    statusLabel = if (b.optBoolean("live", false)) {
+                        "Live now"
+                    } else {
+                        "Not live"
+                    },
+                )
+            }
+            val editions = status?.optJSONObject("editions")
+            for ((key, title) in listOf(
+                "morning" to "Morning edition",
+                "evening" to "Evening edition",
+            )) {
+                editions?.optJSONObject(key)?.let { ed ->
+                    val ok = ed.optBoolean("ok", false)
+                    cards += MasterRoomStatus(
+                        title = title,
+                        subtitle = "${ed.optInt("stories", 0)} stories",
+                        statusLabel = if (ok) "Built" else "Check",
+                        statusIsAlert = !ok,
+                    )
+                }
+            }
+            data.optJSONObject("resend")?.let { r ->
+                if (r.has("usedToday")) {
+                    val used = r.optInt("usedToday", 0)
+                    val cap = r.optInt("capPerDay", 0)
+                    cards += MasterRoomStatus(
+                        title = "Email sends today",
+                        subtitle = "$used of $cap used · " +
+                            "${r.optInt("headroom", 0)} left",
+                        statusLabel = if (cap > 0 && used >= cap) {
+                            "At cap"
+                        } else {
+                            "Sending"
+                        },
+                        statusIsAlert = cap > 0 && used >= cap,
+                    )
+                }
+            }
+            data.optJSONObject("videos")?.let { v ->
+                val latest = v.optJSONObject("manifest")
+                    ?.optString("latest").orEmpty()
+                val recent = v.optJSONArray("recent")?.length() ?: 0
+                if (latest.isNotBlank() || recent > 0) {
+                    cards += MasterRoomStatus(
+                        title = "Videos",
+                        subtitle = listOf(
+                            latest.takeIf { it.isNotBlank() }
+                                ?.let { "Latest: $it" },
+                            "$recent recent".takeIf { recent > 0 },
+                        ).filterNotNull().joinToString(" · "),
+                        statusLabel = "Live",
+                    )
+                }
+            }
+            // Generic fallback for sections this build does not know:
+            // non-empty only — an empty object/array is "not
+            // reported", never a healthy card.
+            val known = setOf(
+                "ok", "where", "subscribers", "resend", "sends",
+                "gate", "monitor", "feedHealth", "videos", "system",
+            )
+            val keys = data.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                if (key in known) continue
                 val section = data.opt(key) ?: continue
                 if (section == JSONObject.NULL) continue
-                val scalars = mutableListOf<String>()
-                var alert = false
-                fun scan(obj: JSONObject, depth: Int) {
-                    val names = obj.keys()
-                    while (names.hasNext()) {
-                        val name = names.next()
-                        val value = obj.opt(name)
-                        when {
-                            value is Boolean -> {
-                                if (name == "ok" && !value) alert = true
-                                if (depth == 0 && scalars.size < 3) {
-                                    scalars += "$name: ${if (value) "yes" else "no"}"
-                                }
-                            }
-                            value is Number || value is String -> {
-                                val text = value.toString()
-                                if (name == "alert" && text.isNotBlank() &&
-                                    text != "false"
-                                ) alert = true
-                                if (depth == 0 && scalars.size < 3 &&
-                                    text.isNotBlank() && text.length <= 60
-                                ) scalars += "$name: $text"
-                            }
-                            value is JSONArray -> {
-                                if (depth == 0 && scalars.size < 3) {
-                                    scalars += "$name: ${value.length()}"
-                                }
-                            }
-                            value is JSONObject && depth == 0 -> scan(value, 1)
-                        }
-                    }
-                }
-                when (section) {
-                    is JSONObject -> scan(section, 0)
-                    is JSONArray -> scalars += "${section.length()} entries"
-                    else -> scalars += section.toString().take(80)
-                }
+                val empty = (section is JSONObject && section.length() == 0) ||
+                    (section is JSONArray && section.length() == 0)
+                if (empty) continue
                 cards += MasterRoomStatus(
-                    title = titles[key] ?: key.replaceFirstChar { it.uppercase() },
-                    subtitle = scalars.joinToString(" · ")
-                        .ifBlank { "Reporting in." },
-                    statusLabel = if (alert) "Needs attention" else "Live",
-                    statusIsAlert = alert,
+                    title = key.replaceFirstChar { it.uppercase() },
+                    subtitle = "Reporting in.",
+                    statusLabel = "Live",
                 )
             }
             return cards
@@ -951,6 +1060,7 @@ private data class RemoteShelfItem(
     val title: String,
     val source: String?,
     val snippet: String?,
+    val image: String?,
     val publishedMs: Long,
     val savedAtMs: Long,
     val deleted: Boolean,
@@ -969,7 +1079,7 @@ private data class RemoteShelfItem(
         // save time instead of rendering as a 1970-era date.
         published = if (publishedMs > 1_000_000_000_000L) publishedMs else savedAtMs,
         section = "national",
-        image = null,
+        image = image,
         savedAt = savedAtMs,
     )
 }

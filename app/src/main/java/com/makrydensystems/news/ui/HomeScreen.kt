@@ -20,9 +20,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -39,7 +37,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -66,10 +63,12 @@ import com.makrydensystems.news.ui.components.MarketsSection
 import com.makrydensystems.news.ui.components.NewsCard
 import com.makrydensystems.news.ui.components.OriginalsSection
 import com.makrydensystems.news.ui.components.PortalOutlineButton
+import com.makrydensystems.news.ui.components.QuietTab
 import com.makrydensystems.news.ui.components.Scoreboard
 import com.makrydensystems.news.ui.components.SectionHeader
 import com.makrydensystems.news.ui.components.SkeletonList
 import com.makrydensystems.news.ui.components.VideoCard
+import com.makrydensystems.news.ui.theme.StarBrookBorders
 import com.makrydensystems.news.ui.theme.StarBrookColors
 import com.makrydensystems.news.ui.theme.StarBrookShapes
 import com.makrydensystems.news.ui.theme.StarBrookSpacing
@@ -381,8 +380,10 @@ fun HomeScreen(
     // from the same states that build the list: section strip, search,
     // update banner (when an unseen breaking video exists), breaking,
     // top breaking card (when the newest video is a flash), ticker,
-    // edition switcher, stories block, spacer, Live header, live block,
-    // spacer. Coerced at scroll time against the real count.
+    // edition switcher, stories block, Live header, live block.
+    // (Build 51 removed the two spacer items that used to pad the
+    // section gaps; the base count dropped from 7 to 5 with them.)
+    // Coerced at scroll time against the real count.
     val videoHeaderIndex: () -> Int = {
         val storyItems = when (val state = storiesState) {
             is FeedState.Loading -> 1
@@ -414,7 +415,7 @@ fun HomeScreen(
         // stories, so each shifts the target down by one when present.
         val bannerItems = (if (newBreakingVideo != null) 1 else 0) +
             (if (topBreakingVideo != null) 1 else 0)
-        7 + bannerItems + tickerItems + storyItems + liveItems
+        5 + bannerItems + tickerItems + storyItems + liveItems
     }
 
     // One strip tap = go: Weather routes off Home, Video scrolls to
@@ -450,7 +451,11 @@ fun HomeScreen(
             .fillMaxSize()
             .background(StarBrookColors.background)
             .padding(horizontal = StarBrookSpacing.screen),
-        verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.section),
+        // Build 51 rhythm: no blanket gap between items -- every row
+        // and section header carries the same token air itself, so
+        // gaps cannot double up (the old 12dp list gap stacked on
+        // 20dp row padding and 18dp header padding, unevenly).
+        verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.stackTight),
     ) {
         item {
             // Section strip (2026-12-01 UI upgrade): the website's nav
@@ -463,7 +468,7 @@ fun HomeScreen(
                 ),
                 selected = stripSelected,
                 onSelect = ::onSectionSelect,
-                modifier = Modifier.padding(top = 12.dp),
+                modifier = Modifier.padding(top = StarBrookSpacing.stack),
             )
         }
         item {
@@ -479,18 +484,19 @@ fun HomeScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        .heightIn(min = StarBrookSpacing.touchTarget)
+                        .padding(vertical = StarBrookSpacing.stackLoose),
+                    horizontalArrangement = Arrangement.spacedBy(StarBrookSpacing.stackLoose),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SearchGlyph()
                     Text(
                         text = "Search StarBrook News…",
-                        style = StarBrookType.bodySmall.copy(fontSize = 15.sp),
+                        style = StarBrookType.deck,
                         color = StarBrookColors.textSecondary,
                     )
                 }
-                HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
+                HorizontalDivider(color = StarBrookColors.border, thickness = StarBrookBorders.hairline)
             }
         }
         // UPDATE BANNER (2026-11-23, Nvidia gap): a breaking flash that
@@ -506,6 +512,14 @@ fun HomeScreen(
             }
         }
         item {
+            // The strip is a red band; clip it to the panel radius so
+            // it sits in the page like every other panel instead of
+            // being the one sharp-cornered box on screen.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .androidx.compose.ui.draw.clip(StarBrookShapes.card),
+            ) {
             BreakingStrip(
                 breaking = breaking,
                 onClick = { breaking?.let { onBreakingClick(it) } },
@@ -516,6 +530,7 @@ fun HomeScreen(
                     { handleVideoClick(video) }
                 },
             )
+            }
         }
         // TOP BREAKING VIDEO CARD (same gap): when the newest breaking
         // video is a flash it sits here as a full card — independent
@@ -551,7 +566,9 @@ fun HomeScreen(
             // R-20: when the stories on screen came from a fallback
             // file, say so under the switcher — inside this same item,
             // so the videoHeaderIndex math below is untouched.
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.stack),
+            ) {
                 EditionSwitcher(
                     edition = edition,
                     onSelect = { vm.setEdition(it) },
@@ -604,10 +621,11 @@ fun HomeScreen(
                     }
                 } else {
                     item {
-                        SectionHeader(
-                            title = active?.label
-                                ?: if (edition == "evening") "Evening Edition" else "Morning Edition",
-                        )
+                        // The switcher above already names the edition;
+                        // the header names the list (Build 51 -- the
+                        // old header repeated "Morning Edition" twice
+                        // on one screen).
+                        SectionHeader(title = active?.label ?: "Top Stories")
                     }
                     item {
                         val first = stories.first()
@@ -635,7 +653,6 @@ fun HomeScreen(
                 }
             }
         }
-        item { Spacer(modifier = Modifier.height(12.dp)) }
         item {
             // Pause / Resume lives on the timeline header: the same
             // switch as the ticker's own control, so pausing stops
@@ -681,7 +698,6 @@ fun HomeScreen(
                 }
             }
         }
-        item { Spacer(modifier = Modifier.height(12.dp)) }
         item { SectionHeader(title = "Video briefings") }
         when (val state = videosState) {
             is FeedState.Loading -> item { SkeletonList(count = 2) }
@@ -744,7 +760,7 @@ fun HomeScreen(
                 }
             }
         }
-        item { Spacer(modifier = Modifier.height(24.dp)) }
+        item { Spacer(modifier = Modifier.height(StarBrookSpacing.pageBottom)) }
     }
     }
 }
@@ -988,37 +1004,17 @@ private fun SectionStrip(
     Column(modifier = modifier.fillMaxWidth()) {
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(22.dp),
+            horizontalArrangement = Arrangement.spacedBy(StarBrookSpacing.tabGap),
         ) {
             items(sections) { section ->
-                val isSelected = section == selected
-                Column(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clickable { onSelect(section) }
-                        .padding(top = 12.dp),
-                ) {
-                    Text(
-                        text = section.label,
-                        style = StarBrookType.label.copy(fontSize = 14.sp),
-                        color = if (isSelected) StarBrookColors.gold
-                        else StarBrookColors.textSecondary,
-                        maxLines = 1,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 8.dp)
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .background(
-                                if (isSelected) StarBrookColors.gold
-                                else androidx.compose.ui.graphics.Color.Transparent,
-                            ),
-                    )
-                }
+                QuietTab(
+                    label = section.label,
+                    selected = section == selected,
+                    onClick = { onSelect(section) },
+                )
             }
         }
-        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
+        HorizontalDivider(color = StarBrookColors.border, thickness = StarBrookBorders.hairline)
     }
 }
 
@@ -1026,7 +1022,7 @@ private fun SectionStrip(
 @Composable
 private fun SearchGlyph(modifier: Modifier = Modifier) {
     val color = StarBrookColors.textSecondary
-    Canvas(modifier = modifier.size(18.dp)) {
+    Canvas(modifier = modifier.size(20.dp)) {
         val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
         drawCircle(color, radius = size.width * 0.30f, center = Offset(size.width * 0.42f, size.height * 0.42f), style = stroke)
         drawLine(
@@ -1048,34 +1044,14 @@ private fun EditionSwitcher(
     // edition, 48dp touch height, no pills.
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(26.dp),
+        horizontalArrangement = Arrangement.spacedBy(StarBrookSpacing.tabGap),
     ) {
         for ((key, label) in listOf("morning" to "Morning Edition", "evening" to "Evening Edition")) {
-            val selected = edition == key
-            Column(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clickable { onSelect(key) }
-                    .padding(top = 10.dp),
-            ) {
-                Text(
-                    text = label,
-                    style = StarBrookType.label.copy(fontSize = 14.sp),
-                    color = if (selected) StarBrookColors.gold
-                    else StarBrookColors.textSecondary,
-                    maxLines = 1,
-                )
-                Box(
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .background(
-                            if (selected) StarBrookColors.gold
-                            else androidx.compose.ui.graphics.Color.Transparent,
-                        ),
-                )
-            }
+            QuietTab(
+                label = label,
+                selected = edition == key,
+                onClick = { onSelect(key) },
+            )
         }
     }
 }
@@ -1102,19 +1078,19 @@ private fun NewBreakingVideoBanner(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(2.dp)
+                .height(StarBrookBorders.goldRule)
                 .background(StarBrookColors.gold),
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(vertical = StarBrookSpacing.stackXl),
+            horizontalArrangement = Arrangement.spacedBy(StarBrookSpacing.stackLoose),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
                 modifier = Modifier.weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.stackTight),
             ) {
                 Text(
                     text = "UPDATE — NEW BREAKING VIDEO",
@@ -1124,7 +1100,7 @@ private fun NewBreakingVideoBanner(
                 )
                 Text(
                     text = video.title,
-                    style = StarBrookType.title.copy(fontSize = 18.sp, lineHeight = 24.sp),
+                    style = StarBrookType.titleSmall,
                     color = StarBrookColors.textPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -1132,11 +1108,11 @@ private fun NewBreakingVideoBanner(
             }
             Text(
                 text = "▶ Watch",
-                style = StarBrookType.label.copy(fontSize = 13.sp),
+                style = StarBrookType.label,
                 color = StarBrookColors.gold,
                 maxLines = 1,
             )
         }
-        HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
+        HorizontalDivider(color = StarBrookColors.border, thickness = StarBrookBorders.hairline)
     }
 }

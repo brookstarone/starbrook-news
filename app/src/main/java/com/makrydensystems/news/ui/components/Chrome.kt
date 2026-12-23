@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,8 +33,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.makrydensystems.news.ui.theme.StarBrookBorders
 import com.makrydensystems.news.ui.theme.StarBrookColors
+import com.makrydensystems.news.ui.theme.StarBrookSpacing
 import com.makrydensystems.news.ui.theme.StarBrookType
 
 /** Navigation routes, matching CONTRACT.md. */
@@ -45,16 +48,20 @@ object StarBrookRoutes {
 }
 
 /**
- * The app top bar — premium parity with the web masthead
- * (2026-12-14, Build 46): ONE calm row, the canonical wide lockup
- * centred at its true 2.2:1 aspect (never cropped, never squeezed),
- * then one quiet meta line — LIVE dot, sources, edition — as plain
- * text. No tagline row, no pills, no gold slab border: a 1dp
- * hairline under the masthead, exactly like web premium .topbar.
+ * The masthead -- ONE structure on every tab (Build 51 uniform pass).
  *
- * Inner screens keep the same calm: lockup left, serif title beside
- * it, hairline under. [editionLabel] / [sourcesLabel] fill the meta
- * line when the caller knows them; absent values simply omit.
+ * Before Build 51 News had a tall centred masthead with a meta line
+ * and every other tab had a short lockup-plus-title row, so the whole
+ * screen jumped ~28dp on every tab switch: the single loudest
+ * "not uniformed" signal in the app. Now every top-level screen --
+ * News, Weather, Saved, Settings, Portal -- renders the identical
+ * 84dp masthead: the canonical lockup centred at its true 2.2:1
+ * aspect, one quiet meta row under it, a hairline under that.
+ *
+ * The meta row carries the screen's name as a gold kicker on the left
+ * (on News: the LIVE dot and sources, the name already being in the
+ * lockup) and the edition on the right when the caller knows it.
+ * No pills, no tagline row, no gold slab.
  */
 @Composable
 fun StarBrookTopBar(
@@ -67,75 +74,132 @@ fun StarBrookTopBar(
         modifier = modifier.fillMaxWidth(),
         color = StarBrookColors.background,
     ) {
-        Column {
-            if (title == "StarBrook News") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 2.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SbnLockup(height = 38.dp)
-                }
-                // Quiet meta line (web premium .live-row): plain text,
-                // no pills. Edition pinned right in gold.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+        Column(modifier = Modifier.height(StarBrookSpacing.mastheadHeight)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                SbnLockup(height = 36.dp)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = StarBrookSpacing.screen),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(StarBrookSpacing.stack),
+            ) {
+                if (title == "StarBrook News") {
                     LiveDot(size = 6.dp)
                     Text(
                         text = "LIVE",
-                        style = StarBrookType.label.copy(
-                            fontSize = 11.sp,
-                            letterSpacing = 0.9.sp,
-                        ),
+                        style = StarBrookType.kicker,
                         color = StarBrookColors.textSecondary,
                         maxLines = 1,
                     )
                     if (sourcesLabel != null) {
                         Text(
-                            text = "· $sourcesLabel",
-                            style = StarBrookType.caption,
+                            text = "\u00b7 $sourcesLabel",
+                            style = StarBrookType.meta,
                             color = StarBrookColors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (editionLabel != null) {
-                        Spacer(modifier = Modifier.weight(1f))
-                        Text(
-                            text = editionLabel,
-                            style = StarBrookType.label.copy(fontSize = 11.sp),
-                            color = StarBrookColors.gold,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SbnLockup(height = 30.dp)
+                } else {
                     Text(
-                        text = title,
-                        style = StarBrookType.title,
-                        color = StarBrookColors.textPrimary,
+                        text = title.uppercase(),
+                        style = StarBrookType.kicker,
+                        color = StarBrookColors.gold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 14.dp),
+                    )
+                }
+                if (editionLabel != null) {
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = editionLabel,
+                        style = StarBrookType.meta,
+                        color = StarBrookColors.gold,
+                        maxLines = 1,
                     )
                 }
             }
-            HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
+            HorizontalDivider(
+                color = StarBrookColors.border,
+                thickness = StarBrookBorders.hairline,
+            )
         }
     }
+}
+
+/**
+ * The one quiet text tab (Build 51): sections on News, editions on
+ * News and Settings -- gold label + 2dp gold underline when selected,
+ * dim otherwise, 48dp touch height, no pill, no chip. Every tab row
+ * in the app is this composable, so they can never drift apart again.
+ */
+@Composable
+fun QuietTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .heightIn(min = StarBrookSpacing.touchTarget)
+            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                this.contentDescription = label
+                this.role = Role.Tab
+                this.selected = selected
+            }
+            .padding(top = StarBrookSpacing.stackLoose),
+    ) {
+        Text(
+            text = label,
+            style = StarBrookType.label,
+            color = if (selected) StarBrookColors.gold
+            else StarBrookColors.textSecondary,
+            maxLines = 1,
+        )
+        Box(
+            modifier = Modifier
+                .padding(top = StarBrookSpacing.stack)
+                .fillMaxWidth()
+                .height(StarBrookBorders.goldRule)
+                .background(
+                    if (selected) StarBrookColors.gold
+                    else androidx.compose.ui.graphics.Color.Transparent,
+                ),
+        )
+    }
+}
+
+/**
+ * The one back link (Build 51): gold label, 48dp touch height, same
+ * words and same size on Search, Video and every inner screen.
+ * Navigation is a text link; actions are buttons -- never mixed.
+ */
+@Composable
+fun BackLink(
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: String = "\u2039 Back",
+) {
+    Text(
+        text = label,
+        style = StarBrookType.label,
+        color = StarBrookColors.gold,
+        maxLines = 1,
+        modifier = modifier
+            .heightIn(min = StarBrookSpacing.touchTarget)
+            .clickable(onClick = onBack)
+            .padding(vertical = StarBrookSpacing.stackLoose),
+    )
 }
 
 /**
@@ -220,10 +284,11 @@ private val destinations = listOf(
  * from centre. That is the whole alignment rule: symmetric slots,
  * not four tabs squeezed around an overlay.
  *
- * Selected state is quiet (premium, Build 46): gold icon + gold
- * label, no pill behind anything. Unselected tabs are dim.
- * The bar is 80dp tall plus the system navigation-bar inset, so
- * content never sits under the gesture bar or the raised star.
+ * Selected state is quiet: gold icon + gold label + the same 2dp
+ * gold rule the quiet text tabs use, no pill behind anything.
+ * Unselected tabs are dim. The bar is 72dp tall (Build 51; was a
+ * chunky 80dp) plus the system navigation-bar inset, so content
+ * never sits under the gesture bar or the raised star.
  *
  * Transitions stay instant (no cross-fade): navigation-compose's
  * default ~700ms fade let the outgoing screen show through on every
@@ -242,17 +307,20 @@ fun StarBrookBottomNav(
         color = StarBrookColors.background,
     ) {
         Column {
-            HorizontalDivider(color = StarBrookColors.border, thickness = 1.dp)
+            HorizontalDivider(
+                color = StarBrookColors.border,
+                thickness = StarBrookBorders.hairline,
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     // Dock glitch (Build 44): navigationBarsPadding AFTER
-                    // height(80.dp) put the system inset INSIDE the
-                    // 80dp, squeezing icon+label into 80-minus-inset
-                    // and clipping labels on 3-button nav. Inset first:
-                    // the bar is 80dp of tabs PLUS the inset below.
+                    // the fixed height put the system inset INSIDE it,
+                    // squeezing icon+label and clipping labels on
+                    // 3-button nav. Inset first: the bar is
+                    // bottomNavHeight of tabs PLUS the inset below.
                     .navigationBarsPadding()
-                    .height(80.dp),
+                    .height(StarBrookSpacing.bottomNavHeight),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 for ((_, destination) in listOf(
@@ -270,7 +338,9 @@ fun StarBrookBottomNav(
                             val selected = currentRoute == destination.route
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalArrangement = Arrangement.spacedBy(
+                                    StarBrookSpacing.stackTight,
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onNavigate(destination.route) }
@@ -279,15 +349,26 @@ fun StarBrookBottomNav(
                                         this.role = Role.Tab
                                         this.selected = selected
                                     }
-                                    .padding(vertical = 8.dp),
+                                    .padding(vertical = StarBrookSpacing.stack),
                             ) {
                                 StarBrookNavIcon(destination.route, selected)
                                 Text(
                                     text = destination.label,
-                                    style = StarBrookType.caption,
+                                    style = StarBrookType.navLabel,
                                     color = if (selected) StarBrookColors.gold
                                     else StarBrookColors.textSecondary,
                                     maxLines = 1,
+                                )
+                                // The selected tab carries the same 2dp
+                                // gold rule as every quiet text tab.
+                                Box(
+                                    modifier = Modifier
+                                        .width(24.dp)
+                                        .height(StarBrookBorders.goldRule)
+                                        .background(
+                                            if (selected) StarBrookColors.gold
+                                            else androidx.compose.ui.graphics.Color.Transparent,
+                                        ),
                                 )
                             }
                         }

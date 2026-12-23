@@ -6,25 +6,15 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -33,12 +23,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -51,10 +37,12 @@ import com.makrydensystems.news.data.SettingsStore
 import com.makrydensystems.news.data.di.AppContainer
 import com.makrydensystems.news.data.di.PushModule
 import com.makrydensystems.news.data.update.ManualCheckResult
-import com.makrydensystems.news.ui.components.PortalOutlineButton
+import com.makrydensystems.news.ui.components.QuietTab
+import com.makrydensystems.news.ui.components.StarBrookTextField
+import com.makrydensystems.news.ui.components.StarBrookToggleRow
 import com.makrydensystems.news.ui.components.SectionHeader
 import com.makrydensystems.news.ui.theme.StarBrookColors
-import com.makrydensystems.news.ui.theme.StarBrookShapes
+import com.makrydensystems.news.ui.theme.StarBrookSpacing
 import com.makrydensystems.news.ui.theme.StarBrookType
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -130,29 +118,8 @@ private fun ToggleRow(
     checked: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
-    // One calm row per action, hairline under (premium).
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(text = label, style = StarBrookType.body, color = StarBrookColors.textPrimary)
-            Switch(
-                checked = checked,
-                onCheckedChange = onChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = StarBrookColors.onGold,
-                    checkedTrackColor = StarBrookColors.gold,
-                    uncheckedThumbColor = StarBrookColors.textSecondary,
-                    uncheckedTrackColor = StarBrookColors.surfaceVariant,
-                ),
-            )
-        }
-        androidx.compose.material3.HorizontalDivider(
-            color = StarBrookColors.border, thickness = 1.dp,
-        )
-    }
+    // Build 51: the one toggle row every screen shares.
+    StarBrookToggleRow(label = label, checked = checked, onChange = onChange)
 }
 
 /**
@@ -172,42 +139,14 @@ private fun NotificationToggleRow(
     checked: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .toggleable(
-                value = checked,
-                role = Role.Switch,
-                onValueChange = onChange,
-            )
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 12.dp),
-        ) {
-            Text(text = label, style = StarBrookType.body, color = StarBrookColors.textPrimary)
-            Text(
-                text = description,
-                style = StarBrookType.bodySmall,
-                color = StarBrookColors.textSecondary,
-            )
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = StarBrookColors.onGold,
-                checkedTrackColor = StarBrookColors.gold,
-                uncheckedThumbColor = StarBrookColors.textSecondary,
-                uncheckedTrackColor = StarBrookColors.surfaceVariant,
-            ),
-        )
-    }
+    // Build 51: same row as every other toggle, with its description.
+    // (This row used to have its own padding and no hairline.)
+    StarBrookToggleRow(
+        label = label,
+        description = description,
+        checked = checked,
+        onChange = onChange,
+    )
 }
 
 /**
@@ -285,70 +224,47 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(StarBrookColors.background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = StarBrookSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(StarBrookSpacing.stackLoose),
     ) {
-        Spacer(modifier = Modifier.height(4.dp))
         SectionHeader(title = "Account")
         Text(
             text = "Makryden account — sign in from the gold Portal star below. Reading the news never needs an account.",
-            style = StarBrookType.bodySmall,
+            style = StarBrookType.deck,
             color = StarBrookColors.textSecondary,
         )
-        Spacer(modifier = Modifier.height(12.dp))
         SectionHeader(title = "My StarBrook")
         Text(
             text = "Follow sections, topics, teams and places for Your 60 Seconds — a finite briefing with a finish line. Follows personalize your briefing, never your price.",
-            style = StarBrookType.bodySmall,
+            style = StarBrookType.deck,
             color = StarBrookColors.textSecondary,
         )
         com.makrydensystems.news.ui.components.PortalGoldButton(
             text = "Open My StarBrook",
             onClick = onOpenMy,
         )
-        Spacer(modifier = Modifier.height(12.dp))
         SectionHeader(title = "Reading edition")
         Text(
             text = "Which edition News opens on. This is one choice, " +
                 "not two switches — email and alert choices are below " +
                 "and in the Portal.",
-            style = StarBrookType.bodySmall,
+            style = StarBrookType.deck,
             color = StarBrookColors.textSecondary,
         )
-        // Quiet edition tabs (premium): gold underline, no pills.
-        Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+        // Quiet edition tabs: the one tab component (Build 51).
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(StarBrookSpacing.tabGap),
+        ) {
             for ((value, label) in listOf(
                 "morning" to "Morning Edition", "evening" to "Evening Edition",
             )) {
-                val selected = edition == value
-                Column(
-                    modifier = Modifier
-                        .clickable { vm.setEdition(value) }
-                        .padding(top = 10.dp),
-                ) {
-                    Text(
-                        text = label,
-                        style = StarBrookType.label.copy(
-                            fontSize = 14.sp,
-                        ),
-                        color = if (selected) StarBrookColors.gold
-                        else StarBrookColors.textSecondary,
-                        maxLines = 1,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 8.dp)
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .background(
-                                if (selected) StarBrookColors.gold
-                                else androidx.compose.ui.graphics.Color.Transparent,
-                            ),
-                    )
-                }
+                QuietTab(
+                    label = label,
+                    selected = edition == value,
+                    onClick = { vm.setEdition(value) },
+                )
             }
         }
-        Spacer(modifier = Modifier.height(12.dp))
         SectionHeader(title = "Sections")
         for ((key, label) in listOf(
             // Build 43: World + National & Politics lead; "national"
@@ -372,38 +288,24 @@ fun SettingsScreen(
         )) {
             ToggleRow(label, key in sections, onChange = { vm.setSection(key, it) })
         }
-        Spacer(modifier = Modifier.height(12.dp))
         SectionHeader(title = "Your ZIP code")
         Text(
             text = "One ZIP for local news and weather. No ZIP, no local content — never a default city.",
-            style = StarBrookType.bodySmall,
+            style = StarBrookType.deck,
             color = StarBrookColors.textSecondary,
         )
-        OutlinedTextField(
+        StarBrookTextField(
             value = zipInput,
             onValueChange = { zipInput = it.filter { c -> c.isDigit() }.take(5) },
-            placeholder = { Text("Enter your ZIP code", color = StarBrookColors.textSecondary) },
-            singleLine = true,
+            placeholder = "Enter your ZIP code",
             isError = zipError != null,
-            supportingText = zipError?.let { { Text(it, color = StarBrookColors.liveRed) } },
-            shape = StarBrookShapes.chip,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = StarBrookColors.gold,
-                unfocusedBorderColor = StarBrookColors.border,
-                focusedTextColor = StarBrookColors.textPrimary,
-                unfocusedTextColor = StarBrookColors.textPrimary,
-                cursorColor = StarBrookColors.gold,
-                errorBorderColor = StarBrookColors.liveRed,
-            ),
-            modifier = Modifier.fillMaxWidth(),
+            errorText = zipError,
         )
-        // One button system (2026-12-01): "Save ZIP" is an action, not
-        // navigation — a real gold-outline button, the same treatment as
-        // the Portal Hub's "Save ZIP". Same onClick, same validation.
-        // Always enabled (like the Hub's): tapping with a short ZIP
-        // still shows the error below the field. The old grey-when-
-        // invalid color cue is gone with the text link.
-        PortalOutlineButton(
+        // One button system: a form submit is the gold primary on
+        // every screen (Local and Closings already saved ZIP this
+        // way; Settings was the odd outline out). Always enabled:
+        // tapping with a short ZIP still shows the error above.
+        com.makrydensystems.news.ui.components.PortalGoldButton(
             text = "Save ZIP",
             onClick = {
                 if (zipInput.length == 5) {
@@ -416,15 +318,14 @@ fun SettingsScreen(
                         refreshPushRegistration()
                     }
                 } else {
-                    zipError = "That doesn't look like a ZIP code — 5 digits."
+                    zipError = "That doesn't look like a ZIP code \u2014 5 digits."
                 }
             },
         )
-        Spacer(modifier = Modifier.height(12.dp))
         SectionHeader(title = "Notifications")
         Text(
             text = "Push notifications from the app itself — breaking news, editions, and weather alerts arrive even when the app is closed. Turning a toggle off stops that kind. (Android 13 and up asks for notification permission the first time you turn one on.)",
-            style = StarBrookType.bodySmall,
+            style = StarBrookType.deck,
             color = StarBrookColors.textSecondary,
         )
         NotificationToggleRow(
@@ -451,12 +352,11 @@ fun SettingsScreen(
             checked = notifyWeather,
             onChange = { applyNotifyToggle(vm::setNotifyWeather, it) },
         )
-        Spacer(modifier = Modifier.height(12.dp))
         SectionHeader(title = "CADE Shield — AI photo guard")
         Text(
             text = "Checks photo credentials and labels on your device only. " +
                 "Nothing is uploaded, and no photo is ever removed.",
-            style = StarBrookType.bodySmall,
+            style = StarBrookType.deck,
             color = StarBrookColors.textSecondary,
         )
         ToggleRow(
@@ -474,7 +374,6 @@ fun SettingsScreen(
             cadeMode == CadeShieldDetector.Mode.OFF,
             onChange = { if (it) vm.setCadeShieldMode(CadeShieldDetector.Mode.OFF) },
         )
-        Spacer(modifier = Modifier.height(12.dp))
         SectionHeader(
             title = "App updates",
             actionLabel = if (checkingUpdate) "Checking…" else "Check for update",
@@ -502,9 +401,9 @@ fun SettingsScreen(
                 manualCheckResult is ManualCheckResult.Failed -> "Couldn't check — try again."
                 else -> "The app checks once a day on its own. Tap Check for update to check now."
             },
-            style = StarBrookType.bodySmall,
+            style = StarBrookType.deck,
             color = StarBrookColors.textSecondary,
         )
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(StarBrookSpacing.pageBottom))
     }
 }
